@@ -26,8 +26,8 @@
 
 ## 目录
 
-- [特性](#特性) · [安装](#安装) · [使用](#使用) · [设置页](#设置页)
-- [截图](#截图) · [数据来源](#数据来源) · [构型](#构型)
+- [特性](#特性) · [截图](#截图) · [安装](#安装) · [使用](#使用) · [设置页](#设置页)
+- [数据来源](#数据来源) · [构型](#构型)
 - [配置项](#配置项) · [稳健性设计](#稳健性设计) · [已知限制与免责声明](#已知限制与免责声明) · [许可](#许可)
 
 ## 特性
@@ -85,6 +85,28 @@
 - **侧栏入口（可选）**：设置页有「侧栏入口」开关（默认关）。开启后侧栏出现本插件入口，点一下直接打开本插件的整页设置界面（与设置对话框里完全同一套），侧栏图标与设置菜单里的标记一致；
 - **中英双语**：全部界面文案走客户端 locale 字典，随 DSH 语言设置即时切换（浮窗、设置页、菜单名与各项操作提示）。
 
+## 截图
+
+> 十二张均为**界面示意渲染**：按插件的真实样式与宿主主题令牌生成（非真机截屏）。前四组覆盖设置页的四个标签：**用量数据**（配额参考模型、金额计价币种、套餐配额与用量卡片、**本期订阅预计用量走势**）、**浮窗管理**（总开关、大小拖动条、余额与**悬停浮层数据控制**、极简模式、三环显示数据 + 实时预览、位置重置）、**配色设置**（统一配色、正常 / 警告 / 危险三档色点、恢复默认与跟随宿主、**四态配色预览**）、**通用设置**（两把 Key、侧栏入口、恢复默认设置、导出 / 导入配置）；总览图含悬停浮层的最新形态（含预计用量走势）。最后一张为开启「侧栏入口」后从侧栏打开的整页设置界面。
+
+| 浮窗 · 浅色 | 浮窗 · 深色 |
+| --- | --- |
+| ![浮窗 · 浅色](screenshots/float-light.png?v=3.6.4) | ![浮窗 · 深色](screenshots/float-dark.png?v=3.6.4) |
+| **设置页 · 用量数据（浅色）** | **设置页 · 用量数据（深色）** |
+| ![设置页 · 用量数据 · 浅色](screenshots/settings-light.png?v=3.6.4) | ![设置页 · 用量数据 · 深色](screenshots/settings-dark.png?v=3.6.4) |
+| **设置页 · 浮窗管理（浅色）** | **设置页 · 浮窗管理（深色）** |
+| ![设置页 · 浮窗管理 · 浅色](screenshots/settings-widget-light.png?v=3.6.4) | ![设置页 · 浮窗管理 · 深色](screenshots/settings-widget-dark.png?v=3.6.4) |
+| **设置页 · 配色设置（浅色）** | **设置页 · 配色设置（深色）** |
+| ![设置页 · 配色设置 · 浅色](screenshots/settings-color-light.png?v=3.6.4) | ![设置页 · 配色设置 · 深色](screenshots/settings-color-dark.png?v=3.6.4) |
+| **设置页 · 通用设置（浅色）** | **设置页 · 通用设置（深色）** |
+| ![设置页 · 通用设置 · 浅色](screenshots/settings-general-light.png?v=3.6.4) | ![设置页 · 通用设置 · 深色](screenshots/settings-general-dark.png?v=3.6.4) |
+| **侧栏入口 · 整页设置**（开启「侧栏入口」后，点侧栏里那一行打开的页面） |  |
+| ![侧栏入口 · 整页设置](screenshots/sidebar-light.png?v=3.6.4) |  |
+
+**形态与配色总览**（更新中 / 成功 / 失败 / 三档配色 / 极简模式 / 最精简形态 / 关掉余额后变窄）
+
+![形态与配色总览](screenshots/states-light.png?v=3.6.4)
+
 ## 安装
 
 **前置**：DeepSeek Harness 桌面版（应用自带 node / pnpm，无需另装）。本插件按 DSH 官方插件规范编写，**不需要**手写 profile 的 `package.json` / `cordis.patch.yml`，也不要在 profile 目录里跑 pnpm。
@@ -95,10 +117,10 @@
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | **GitHub 直装**（推荐）      | `github:verneuil/dsh-opencode-go-usage`                                                                      |
 | **npm 安装**                 | `dsh plugin --profile web add @verneuil/dsh-opencode-go-usage`                                               |
-| **固定某个版本**             | `github:verneuil/dsh-opencode-go-usage#v3.6.4`（换成任意已发布 tag）                                         |
-| **Release 包**               | `https://github.com/verneuil/dsh-opencode-go-usage/releases/download/v3.6.4/dsh-opencode-go-usage-3.6.4.tgz` |
+| **固定某个版本**             | `github:verneuil/dsh-opencode-go-usage#v3.6.5`（换成任意已发布 tag）                                         |
+| **Release 包**               | `https://github.com/verneuil/dsh-opencode-go-usage/releases/download/v3.6.5/dsh-opencode-go-usage-3.6.5.tgz` |
 | **Release 直链（始终最新）** | `https://github.com/verneuil/dsh-opencode-go-usage/releases/latest/download/dsh-opencode-go-usage.tgz`       |
-| **离线 tgz**                 | `file:D:/你的路径/dsh-opencode-go-usage-3.6.4.tgz`                                                           |
+| **离线 tgz**                 | `file:D:/你的路径/dsh-opencode-go-usage-3.6.5.tgz`                                                           |
 
 命令行等价写法（`dsh plugin` 会把声明了 `dsh.bundle` 的依赖自动加进 profile 的 bundles，无需手写 patch）：
 
@@ -136,7 +158,7 @@ dsh plugin --profile web add github:verneuil/dsh-opencode-go-usage
 
 设置页分四个标签：**用量数据**（默认）/ **浮窗管理** / **配色设置** / **通用设置**。
 
-页面顶部标题右侧是 **GitHub 图标 + 当前版本号**（如 `v3.6.4`），点击图标打开本插件仓库。
+页面顶部标题右侧是 **GitHub 图标 + 当前版本号**（如 `v3.6.5`），点击图标打开本插件仓库。
 
 **用量数据**
 
@@ -185,28 +207,6 @@ dsh plugin --profile web add github:verneuil/dsh-opencode-go-usage
 - **分段控件有滑动动效**：所有二选一 / 多选一控件（设置页四个标签、用量进度口径、金额计价币种、浮窗余额来源、三环显示数据）的选中滑块都会平滑滑到目标位置（240ms）；设置页切换标签时，面板内容同时淡入并轻微上移（220ms）。系统开启「减少动态效果」时全部自动禁用。
 
 因为自带设置页，宿主侧调用了官方的 `settings.configure({ auto: false })` 关掉自动生成的表单页，避免出现两个重复的配置界面。
-
-## 截图
-
-> 十二张均为**界面示意渲染**：按插件的真实样式与宿主主题令牌生成（非真机截屏）。前四组覆盖设置页的四个标签：**用量数据**（配额参考模型、金额计价币种、套餐配额与用量卡片、**本期订阅预计用量走势**）、**浮窗管理**（总开关、大小拖动条、余额与**悬停浮层数据控制**、极简模式、三环显示数据 + 实时预览、位置重置）、**配色设置**（统一配色、正常 / 警告 / 危险三档色点、恢复默认与跟随宿主、**四态配色预览**）、**通用设置**（两把 Key、侧栏入口、恢复默认设置、导出 / 导入配置）；总览图含悬停浮层的最新形态（含预计用量走势）。最后一张为开启「侧栏入口」后从侧栏打开的整页设置界面。
-
-| 浮窗 · 浅色 | 浮窗 · 深色 |
-| --- | --- |
-| ![浮窗 · 浅色](screenshots/float-light.png?v=3.6.4) | ![浮窗 · 深色](screenshots/float-dark.png?v=3.6.4) |
-| **设置页 · 用量数据（浅色）** | **设置页 · 用量数据（深色）** |
-| ![设置页 · 用量数据 · 浅色](screenshots/settings-light.png?v=3.6.4) | ![设置页 · 用量数据 · 深色](screenshots/settings-dark.png?v=3.6.4) |
-| **设置页 · 浮窗管理（浅色）** | **设置页 · 浮窗管理（深色）** |
-| ![设置页 · 浮窗管理 · 浅色](screenshots/settings-widget-light.png?v=3.6.4) | ![设置页 · 浮窗管理 · 深色](screenshots/settings-widget-dark.png?v=3.6.4) |
-| **设置页 · 配色设置（浅色）** | **设置页 · 配色设置（深色）** |
-| ![设置页 · 配色设置 · 浅色](screenshots/settings-color-light.png?v=3.6.4) | ![设置页 · 配色设置 · 深色](screenshots/settings-color-dark.png?v=3.6.4) |
-| **设置页 · 通用设置（浅色）** | **设置页 · 通用设置（深色）** |
-| ![设置页 · 通用设置 · 浅色](screenshots/settings-general-light.png?v=3.6.4) | ![设置页 · 通用设置 · 深色](screenshots/settings-general-dark.png?v=3.6.4) |
-| **侧栏入口 · 整页设置**（开启「侧栏入口」后，点侧栏里那一行打开的页面） |  |
-| ![侧栏入口 · 整页设置](screenshots/sidebar-light.png?v=3.6.4) |  |
-
-**形态与配色总览**（更新中 / 成功 / 失败 / 三档配色 / 极简模式 / 最精简形态 / 关掉余额后变窄）
-
-![形态与配色总览](screenshots/states-light.png?v=3.6.4)
 
 ## 目标：极简
 

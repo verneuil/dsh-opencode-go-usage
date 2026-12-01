@@ -26,8 +26,8 @@
 
 ## Contents
 
-- [Features](#features) · [Installation](#installation) · [Usage](#usage) · [Settings page](#settings-page)
-- [Screenshots](#screenshots) · [Data sources](#data-sources) · [Anatomy](#anatomy)
+- [Features](#features) · [Screenshots](#screenshots) · [Installation](#installation) · [Usage](#usage) · [Settings page](#settings-page)
+- [Data sources](#data-sources) · [Anatomy](#anatomy)
 - [Configuration](#configuration) · [Robustness](#robustness) · [Known limitations & disclaimer](#known-limitations--disclaimer) · [License](#license)
 
 ## Features
@@ -86,6 +86,28 @@
 - **Zero dependencies**: plain JavaScript — **no build step, no third-party runtime dependencies** (only `require('react')`, provided by the host).
 - **Bilingual UI**: every interface string goes through the client locale dictionaries and follows the DSH language setting instantly (pill, settings page, menu label and all action messages).
 
+## Screenshots
+
+> All twelve are **rendered illustrations** built from the plugin's real stylesheet and the host theme tokens (not machine screenshots). The four settings groups cover every tab: **Usage data** (quota reference model, amount currency, plan quota, the usage card and the **projected usage chart**), **Floating pill** (master switch, size slider, balance and **popover data control**, minimal mode, ring data mapping with its live preview, position reset), **Colour settings** (unified colour, normal / warning / danger dots, restore defaults and follow-host, **four-state colour preview**) and **General settings** (both keys, sidebar entry, restore defaults, export / import configuration). The states image includes the latest hover popover (projected usage chart included), and the last one shows the full settings page opened from the sidebar entry.
+
+| Pill · light | Pill · dark |
+| --- | --- |
+| ![Pill · light](screenshots/float-light.png?v=3.6.4) | ![Pill · dark](screenshots/float-dark.png?v=3.6.4) |
+| **Settings · Usage data (light)** | **Settings · Usage data (dark)** |
+| ![Settings · Usage data · light](screenshots/settings-light.png?v=3.6.4) | ![Settings · Usage data · dark](screenshots/settings-dark.png?v=3.6.4) |
+| **Settings · Floating pill (light)** | **Settings · Floating pill (dark)** |
+| ![Settings · Floating pill · light](screenshots/settings-widget-light.png?v=3.6.4) | ![Settings · Floating pill · dark](screenshots/settings-widget-dark.png?v=3.6.4) |
+| **Settings · Colour settings (light)** | **Settings · Colour settings (dark)** |
+| ![Settings · Colour settings · light](screenshots/settings-color-light.png?v=3.6.4) | ![Settings · Colour settings · dark](screenshots/settings-color-dark.png?v=3.6.4) |
+| **Settings · General settings (light)** | **Settings · General settings (dark)** |
+| ![Settings · General settings · light](screenshots/settings-general-light.png?v=3.6.4) | ![Settings · General settings · dark](screenshots/settings-general-dark.png?v=3.6.4) |
+| **Sidebar entry · full settings page** (what the sidebar row opens when the entry is enabled) |  |
+| ![Sidebar entry](screenshots/sidebar-light.png?v=3.6.4) |  |
+
+**States and colour grades** (refreshing / success / failure / three grade colours / minimal mode / most compact form / narrowed after hiding the balance)
+
+![States and colour grades](screenshots/states-light.png?v=3.6.4)
+
 ## Installation
 
 **Requirements**: DeepSeek Harness desktop (the app bundles node / pnpm — nothing else to install). This plugin follows the official DSH plugin conventions: you do **not** hand-edit the profile's `package.json` / `cordis.patch.yml`, and you should not run pnpm inside the profile directory.
@@ -96,10 +118,10 @@ In DSH, open the **plugin manager → “Install plugin” dialog → paste one 
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | **Straight from GitHub** (recommended) | `github:verneuil/dsh-opencode-go-usage`                                                                      |
 | **From npm**                           | `dsh plugin --profile web add @verneuil/dsh-opencode-go-usage`                                               |
-| **Pin a version**                      | `github:verneuil/dsh-opencode-go-usage#v3.6.4` (replace with any published tag)                              |
-| **Release tarball**                    | `https://github.com/verneuil/dsh-opencode-go-usage/releases/download/v3.6.4/dsh-opencode-go-usage-3.6.4.tgz` |
+| **Pin a version**                      | `github:verneuil/dsh-opencode-go-usage#v3.6.5` (replace with any published tag)                              |
+| **Release tarball**                    | `https://github.com/verneuil/dsh-opencode-go-usage/releases/download/v3.6.5/dsh-opencode-go-usage-3.6.5.tgz` |
 | **Release URL (always latest)**        | `https://github.com/verneuil/dsh-opencode-go-usage/releases/latest/download/dsh-opencode-go-usage.tgz`       |
-| **Offline tgz**                        | `file:D:/your/path/dsh-opencode-go-usage-3.6.4.tgz`                                                          |
+| **Offline tgz**                        | `file:D:/your/path/dsh-opencode-go-usage-3.6.5.tgz`                                                          |
 
 The equivalent command line (`dsh plugin` automatically adds dependencies that declare `dsh.bundle` to the profile's bundles — no hand-written patch needed):
 
@@ -137,7 +159,7 @@ Follow the on-screen prompt to reload afterwards (replacing an installed JavaScr
 
 The settings page has four tabs: **Usage data** (default) / **Floating pill** / **Colour settings** / **General settings**.
 
-Next to the page title sit the **GitHub icon and the current version** (e.g. `v3.6.4`); clicking the icon opens this repository.
+Next to the page title sit the **GitHub icon and the current version** (e.g. `v3.6.5`); clicking the icon opens this repository.
 
 **Usage data**
 
@@ -185,28 +207,6 @@ Next to the page title sit the **GitHub icon and the current version** (e.g. `v3
 - **Animated segmented controls**: every two/multi-choice control (the four settings tabs, progress mode, amount currency, pill-balance source and the ring mapping) slides its selected pill to the target position (240 ms); switching settings tabs also fades the panel in with a slight rise (220 ms). All of it is disabled automatically when the system asks for reduced motion.
 
 Because the plugin ships its own settings page, the host side calls the official `settings.configure({ auto: false })` to switch off the auto-generated form, avoiding two duplicate configuration UIs.
-
-## Screenshots
-
-> All twelve are **rendered illustrations** built from the plugin's real stylesheet and the host theme tokens (not machine screenshots). The four settings groups cover every tab: **Usage data** (quota reference model, amount currency, plan quota, the usage card and the **projected usage chart**), **Floating pill** (master switch, size slider, balance and **popover data control**, minimal mode, ring data mapping with its live preview, position reset), **Colour settings** (unified colour, normal / warning / danger dots, restore defaults and follow-host, **four-state colour preview**) and **General settings** (both keys, sidebar entry, restore defaults, export / import configuration). The states image includes the latest hover popover (projected usage chart included), and the last one shows the full settings page opened from the sidebar entry.
-
-| Pill · light | Pill · dark |
-| --- | --- |
-| ![Pill · light](screenshots/float-light.png?v=3.6.4) | ![Pill · dark](screenshots/float-dark.png?v=3.6.4) |
-| **Settings · Usage data (light)** | **Settings · Usage data (dark)** |
-| ![Settings · Usage data · light](screenshots/settings-light.png?v=3.6.4) | ![Settings · Usage data · dark](screenshots/settings-dark.png?v=3.6.4) |
-| **Settings · Floating pill (light)** | **Settings · Floating pill (dark)** |
-| ![Settings · Floating pill · light](screenshots/settings-widget-light.png?v=3.6.4) | ![Settings · Floating pill · dark](screenshots/settings-widget-dark.png?v=3.6.4) |
-| **Settings · Colour settings (light)** | **Settings · Colour settings (dark)** |
-| ![Settings · Colour settings · light](screenshots/settings-color-light.png?v=3.6.4) | ![Settings · Colour settings · dark](screenshots/settings-color-dark.png?v=3.6.4) |
-| **Settings · General settings (light)** | **Settings · General settings (dark)** |
-| ![Settings · General settings · light](screenshots/settings-general-light.png?v=3.6.4) | ![Settings · General settings · dark](screenshots/settings-general-dark.png?v=3.6.4) |
-| **Sidebar entry · full settings page** (what the sidebar row opens when the entry is enabled) |  |
-| ![Sidebar entry](screenshots/sidebar-light.png?v=3.6.4) |  |
-
-**States and colour grades** (refreshing / success / failure / three grade colours / minimal mode / most compact form / narrowed after hiding the balance)
-
-![States and colour grades](screenshots/states-light.png?v=3.6.4)
 
 ## Design goal: minimal
 

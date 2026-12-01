@@ -1,3 +1,19 @@
+## 3.6.5
+
+### 修复
+- 修复插件浮窗和浮层可能被其他插件元素遮挡的问题，增加浮窗根节点的z-index: 参数声明。（已知限制：仍然无法覆过dsh自带侧边栏的全屏模式以及高于默认视图的官方弹窗，以及其他系统级浮窗）
+
+### 兼容性
+- 无设置项与数据结构变化；仅调整浮窗层叠顺序。
+
+---
+
+### Fixes
+- Fixed cases where the floating pill and popover could be covered by other plugins' elements by adding a `z-index` declaration to the floating root. (Known limitation: it still cannot rise above DSH's built-in sidebar full-screen mode, official dialogs that sit above the default view, or other system-level floating windows.)
+
+### Compatibility
+- No settings or data-structure changes; stacking order only.
+
 ## 3.6.4
 
 ### 改进
