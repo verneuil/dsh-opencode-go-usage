@@ -294,9 +294,12 @@ check('model table has at least 20 entries', () => Array.isArray(data.models) &&
 check('every model has id and name', () => data.models.every((m) => typeof m.id === 'string' && m.id && typeof m.name === 'string' && m.name))
 check('quota values are null or positive numbers', () => data.models.every((m) => m.go === null || (typeof m.go === 'number' && m.go > 0)))
 
-console.log('# docs stay pinned to the shipped version')
+console.log('# docs point at the release channel')
 for (const file of ['README.md', 'README.zh.md']) {
-  check(`${file} pins the current tag (v${pkg.version})`, () => read(file).includes(`v${pkg.version}`))
+  check(`${file} links the release channel`, () => {
+    const text = read(file)
+    return text.includes('/releases/latest') || text.includes(`/releases/tag/v${pkg.version}`)
+  })
 }
 
 // 对外文本里绝不能出现本机信息（盘符路径 / 用户名 / 本地工作区目录）：仓库是公开的，
