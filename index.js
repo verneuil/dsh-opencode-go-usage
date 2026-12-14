@@ -395,7 +395,8 @@ async function fetchBalance(key) {
 // 刷新结果因此永远落不了盘。这里用 hmr 自己的 AsyncLocalStorage.exit() 起一个干净
 // 上下文，让回写作为独立顶层事务排进 HMR 队列；无 hmr 时直接执行。
 function outsideTransaction(ctx, run) {
-  const hmr = ctx.get("hmr")
+  let hmr = null
+  try { hmr = ctx.get("hmr") } catch (e) { /* optional service */ }
   const executing = hmr && hmr.executing
   if (executing && typeof executing.exit === "function") return executing.exit(run)
   return run()
@@ -471,7 +472,8 @@ function applyImpl(ctx, config) {
   // 这种情况属于启动时序，不能据此判定「未配置」。
   async function resolveKey(manual, names) {
     if (manual) return { key: manual, status: "manual", hint: maskKey(manual), answered: true }
-    const credentials = ctx.get("credentials")
+    let credentials = null
+    try { credentials = ctx.get("credentials") } catch (e) { credentials = null }
     if (!credentials || typeof credentials.resolve !== "function") {
       return { key: "", status: "missing", hint: "", answered: false }
     }

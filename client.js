@@ -481,11 +481,21 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
 
   // ---------- 通用工具 ----------
   // 读取本插件在 Loader 里的配置投影（宿主写入的派生快照也在这里）
+  // Remote result compatibility: 0.2.x wraps calls in { ok, value, error };
+  // 0.3.x generated Remote methods return the value directly and throw on failure.
+  function remoteResult(res) {
+    if (res && typeof res === 'object' && typeof res.ok === 'boolean') {
+      return { ok: res.ok, value: res.value, error: res.error };
+    }
+    return { ok: true, value: res, error: null };
+  }
   function readNs(remote) {
     if (!remote || !remote.settings) return Promise.resolve(null);
     return remote.settings.describe().then(function (res) {
-      if (!res || !res.ok) return null;
-      var nss = (res.value && res.value.namespaces) || [];
+      var out = remoteResult(res);
+      if (!out.ok) return null;
+      var value = out.value;
+      var nss = (value && value.namespaces) || [];
       var i;
       for (i = 0; i < nss.length; i++) {
         if (nss[i] && nss[i].ns === NS) { nsRef = NS; return nss[i]; }
@@ -507,19 +517,28 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
   }
   function updateNs(remote, view, patch, cb) {
     var rev = view && view.revision;
-    remote.settings.update(nsRef, patch, rev).then(function (res) {
-      if (res && res.ok) { cb(null, res.value); return; }
-      var msg = (res && res.error && res.error.message) || '';
-      var conflict = /revision|conflict/i.test(msg);
-      if (!conflict) { cb(msg, null); return; }
+    var retryAfterConflict = function (msg) {
       readNs(remote).then(function (nv) {
         if (!nv) { cb(msg, null); return; }
         remote.settings.update(nsRef, patch, nv.revision).then(function (res2) {
-          if (res2 && res2.ok) cb(null, res2.value);
-          else cb((res2 && res2.error && res2.error.message) || '', null);
-        }).catch(function (e) { cb(String((e && e.message) || e), null); });
+          var out2 = remoteResult(res2);
+          if (out2.ok) cb(null, out2.value);
+          else cb((out2.error && out2.error.message) || '', null);
+        }).catch(function (e2) { cb(String((e2 && e2.message) || e2), null); });
       }).catch(function () { cb(msg, null); });
-    }).catch(function (e) { cb(String((e && e.message) || e), null); });
+    };
+    remote.settings.update(nsRef, patch, rev).then(function (res) {
+      var out = remoteResult(res);
+      if (out.ok) { cb(null, out.value); return; }
+      var msg = (out.error && out.error.message) || '';
+      if (/revision|conflict/i.test(msg)) { retryAfterConflict(msg); return; }
+      cb(msg, null);
+    }).catch(function (e) {
+      var msg = String((e && e.message) || e);
+      // 0.3.x Remote 可能直接抛 revision/conflict，而不是返回 { ok:false }。
+      if (/revision|conflict/i.test(msg)) { retryAfterConflict(msg); return; }
+      cb(msg, null);
+    });
   }
   function fmtTime(iso) {
     if (!iso) return '';
@@ -3894,8 +3913,10 @@ function SettingsPage(props) {
     var mounted = false;
     var localeSvc = null;
     var remoteOf = function () {
-      var remote = ctx.get('remote');
-      var settings = ctx.get('remote.settings');
+      var remote = null;
+      var settings = null;
+      try { remote = ctx.remote || ctx.get('remote'); } catch (e) { remote = null; }
+      try { settings = (remote && remote.settings) || ctx.get('remote.settings'); } catch (e2) { settings = null; }
       if (!remote || typeof remote !== 'object' || typeof remote.$on !== 'function') return null;
       if (!settings || typeof settings !== 'object' || typeof settings.describe !== 'function' || typeof settings.update !== 'function') return null;
       return { $on: remote.$on.bind(remote), settings: settings };
@@ -3907,7 +3928,9 @@ function SettingsPage(props) {
     // （所以这里早注册一次、挂载时再确认一次，两条路径都安全）
     var ensureLocale = function () {
       if (localeSvc) return localeSvc;
-      var l = (ctx.locale && typeof ctx.locale.register === 'function') ? ctx.locale : ctx.get('locale');
+      var l = null;
+      try { if (ctx.locale && typeof ctx.locale.register === 'function') l = ctx.locale; } catch (e) { l = null; }
+      if (!l) { try { l = ctx.get('locale'); } catch (e2) { l = null; } }
       if (!l || typeof l.register !== 'function') return null;
       localeSvc = l;
       // 官方主推的对象形式一次注册两门语言；个别实现只支持逐语言三参形式，故保留回退。
@@ -3955,7 +3978,8 @@ function SettingsPage(props) {
     };
     var mount = function () {
       if (mounted) return true;
-      var slots = ctx.get('slots');
+      var slots = null;
+      try { slots = ctx.slots || ctx.get('slots'); } catch (e) { slots = null; }
       var remote = remoteOf();
       // slots 由 inject: ['slots'] 保证已就绪；remote 可能仍在组合后期 —— 未就绪时交给下面的
       // 阶梯重试，不要挂出一个读不到数据的空壳。

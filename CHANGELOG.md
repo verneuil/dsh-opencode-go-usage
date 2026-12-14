@@ -1,3 +1,21 @@
+## 3.6.6
+
+### 兼容性
+- 适配 DeepSeek Harness `0.3.0-rc.1`：补充兼容性声明；客户端兼容 Cordis 4 的服务读取方式，以及 Remote 方法“直接返回值 / 失败抛错”和旧版 `{ok,value}` 两种返回形式；宿主侧可选服务读取增加保护，避免服务缺失时拖垮插件。
+- `engines.dsh` 仍为 `>=0.1.7`，0.2.x 与 0.3.0-rc.1 继续可用。
+
+### 改进
+- 设置保存遇到 `revision` / `conflict` 时，自动重新读取最新配置并重试一次，减少自动刷新与手动保存同时发生时的失败提示。
+
+---
+
+### Compatibility
+- Added DeepSeek Harness `0.3.0-rc.1` compatibility: declared the supported release in the manifest, made client service lookup tolerant of Cordis 4, and support both legacy `{ok,value}` and direct/throw Remote results; optional host services are now read defensively so a missing service cannot take the plugin down.
+- `engines.dsh` remains `>=0.1.7`; both 0.2.x and 0.3.0-rc.1 remain supported.
+
+### Improvements
+- Settings saves now re-read the latest config and retry once on `revision` / `conflict`, reducing false save failures when auto-refresh writes concurrently.
+
 ## 3.6.5
 
 ### 修复

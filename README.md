@@ -121,6 +121,7 @@ Reload when prompted.
 ## Compatibility
 
 - **Host version gate**: the package declares `engines.dsh: ">=0.1.7"`.
+- **Verified releases**: both 0.2.x and `0.3.0-rc.1` have been run for real, with the pill, settings page, sidebar entry and config snapshot reads/writes working.
 - **If the host refuses to load it**: add an exact exemption to that profile's `compatibility.json` — **no plugin change is required**:
 
   ```json
