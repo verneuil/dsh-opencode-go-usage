@@ -781,31 +781,45 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
   // 手动刷新：递增 refreshRequest 触发宿主重新拉取（余额 + 用量同轮），
   // 然后轮询等待 lastUpdated 变化
   function requestRefresh(remote, view, opts) {
-    var before = nsValue(view).lastUpdated || '';
+    var getRemote = (opts && typeof opts.getRemote === 'function') ? opts.getRemote : function () { return remote; };
+    var currentRemote = function () {
+      var r = null;
+      try { r = getRemote(); } catch (e) { r = null; }
+      return r || remote;
+    };
     if (opts.onStart) opts.onStart();
-    updateNs(remote, view, { refreshRequest: (nsValue(view).refreshRequest || 0) + 1 }, function (err, newView) {
-      if (err || !newView) {
-        if (opts.onDone) opts.onDone(false, err || '', null);
-        return;
-      }
-      if (opts.onView) opts.onView(newView);
-      var tries = 0;
-      var iv = setInterval(function () {
-        tries++;
-        readNs(remote).then(function (nv) {
-          if (!nv) return;
-          var val = nsValue(nv);
-          if (val.lastUpdated && val.lastUpdated !== before) {
-            clearInterval(iv);
-            if (opts.onView) opts.onView(nv);
-            if (opts.onDone) opts.onDone(!(val.usageError || val.balanceError), val.usageError || val.balanceError || '', nv);
-          } else if (tries >= 12) {
-            clearInterval(iv);
-            if (opts.onView) opts.onView(nv);
-            if (opts.onDone) opts.onDone(false, ERR_TIMEOUT, nv);
-          }
-        }).catch(function () {});
-      }, 600);
+    readNs(currentRemote()).then(function (cur) {
+      var r = currentRemote();
+      var base = cur || view || {};
+      var before = nsValue(base).lastUpdated || '';
+      var nextReq = (nsValue(base).refreshRequest || 0) + 1;
+      updateNs(r, base, { refreshRequest: nextReq }, function (err, newView) {
+        if (err || !newView) {
+          if (opts.onDone) opts.onDone(false, err || '', null);
+          return;
+        }
+        if (opts.onView) opts.onView(newView);
+        var tries = 0;
+        var maxTries = 25; // 15s (25 × 600ms): keep manual refresh feedback bounded
+        var iv = setInterval(function () {
+          tries++;
+          readNs(currentRemote()).then(function (nv) {
+            if (!nv) return;
+            var val = nsValue(nv);
+            if (val.lastUpdated && val.lastUpdated !== before) {
+              clearInterval(iv);
+              if (opts.onView) opts.onView(nv);
+              if (opts.onDone) opts.onDone(!(val.usageError || val.balanceError), val.usageError || val.balanceError || '', nv);
+            } else if (tries >= maxTries) {
+              clearInterval(iv);
+              if (opts.onView) opts.onView(nv);
+              if (opts.onDone) opts.onDone(false, ERR_TIMEOUT, nv);
+            }
+          }).catch(function () {});
+        }, 600);
+      });
+    }).catch(function (e) {
+      if (opts.onDone) opts.onDone(false, String((e && e.message) || e), null);
     });
   }
 
@@ -1708,7 +1722,15 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
 
   function UsageFloat(props) {
     var t = props.t || tZh;
-    var remote = props.remote;
+    var remote = null;
+    try { if (typeof props.getRemote === 'function') remote = props.getRemote(); } catch (e) { remote = null; }
+    if (!remote) remote = props.remote;
+    var getRemote = (typeof props.getRemote === 'function') ? props.getRemote : function () { return remote; };
+    var currentRemote = function () {
+      var r = null;
+      try { r = getRemote(); } catch (e2) { r = null; }
+      return r || remote;
+    };
     var viewState = React.useState(null);
     var view = viewState[0];
     var setView = viewState[1];
@@ -1824,10 +1846,11 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
         viewRef.current = nv;
         if (v.refreshMinutes) setRefreshMinutes(v.refreshMinutes);
       };
-      if (remote) {
-        offRemote = remote.$on('settings/document-updated', function (ns) {
+      var liveRemote = currentRemote();
+      if (liveRemote) {
+        offRemote = liveRemote.$on('settings/document-updated', function (ns) {
           if (ns !== nsRef) return;
-          readNs(remote).then(applyView).catch(function () {});
+          readNs(currentRemote()).then(applyView).catch(function () {});
         });
       }
       // 启动快速补读：宿主可能在组合后期才解析到 Key，按阶梯重读直到拿到快照
@@ -1837,7 +1860,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
         var retryLater = function () {
           if (alive && ladder.length) ladderTimer = setTimeout(readCatchUp, ladder.shift());
         };
-        readNs(remote).then(function (nv) {
+        readNs(currentRemote()).then(function (nv) {
           if (!alive || !nv) return;
           applyView(nv);
           var v = nsValue(nv);
@@ -1850,7 +1873,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       };
       readCatchUp();
       var iv = setInterval(function () {
-        readNs(remote).then(applyView).catch(function () {});
+        readNs(currentRemote()).then(applyView).catch(function () {});
       }, 30000);
       return function () {
         alive = false;
@@ -1919,12 +1942,13 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       // （按 refreshState==='loading' 拦会把流光那 1~2 秒里的点击一起吞掉）
       if (manualBusyRef.current) return;
       manualBusyRef.current = true;
-      // 看门狗：宿主 settings.update 若既不 resolve 也不 reject（极端挂起），30 秒后强制解锁，
-      // 否则「手动刷新」会永久点不动。
-      var busyWatchdog = setTimeout(function () { manualBusyRef.current = false; }, 30000);
+      // 看门狗：宿主 settings.update 若既不 resolve 也不 reject（极端挂起），等过刷新等待窗口再解锁，
+      // 否则「手动刷新」会永久点不动；不能早于 requestRefresh 的 15 秒等待上限。
+      var busyWatchdog = setTimeout(function () { manualBusyRef.current = false; }, 16000);
       stopAutoLoading();
       if (revertRef.current) { clearTimeout(revertRef.current); revertRef.current = null; }
-      requestRefresh(remote, viewRef.current, {
+      requestRefresh(currentRemote(), viewRef.current, {
+        getRemote: currentRemote,
         onStart: function () { setRefreshState('loading'); },
         onView: function (nv) {
           setView(nv);
@@ -2002,7 +2026,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
             window.innerWidth || 0,
             window.innerHeight || 0
           );
-          updateNs(remote, viewRef.current, anchors, function (err, nv) {
+          updateNs(currentRemote(), viewRef.current, anchors, function (err, nv) {
             if (!err && nv) { setView(nv); viewRef.current = nv; }
             bump();
           });
@@ -2539,8 +2563,16 @@ var Seg = function (props) {
 };
 
 function SettingsPage(props) {
-    var remote = props.remote;
+    var remote = null;
+    try { if (typeof props.getRemote === 'function') remote = props.getRemote(); } catch (e) { remote = null; }
+    if (!remote) remote = props.remote;
     var t = props.t || tZh;
+    var getRemote = (typeof props.getRemote === 'function') ? props.getRemote : function () { return remote; };
+    var currentRemote = function () {
+      var r = null;
+      try { r = getRemote(); } catch (e2) { r = null; }
+      return r || remote;
+    };
     var viewState = React.useState(null);
     var view = viewState[0];
     var setView = viewState[1];
@@ -2611,7 +2643,7 @@ function SettingsPage(props) {
     React.useEffect(function () {
       var alive = true;
       var load = function () {
-        readNs(remote).then(function (nv) {
+        readNs(currentRemote()).then(function (nv) {
           if (!alive || !nv) return;
           setView(nv);
           viewRef.current = nv;
@@ -2623,8 +2655,9 @@ function SettingsPage(props) {
       var iv = setInterval(load, 60000);
       var cd = setInterval(function () { setTick(function (n) { return n + 1; }); }, 20000);
       var offRemote = null;
-      if (remote) {
-        offRemote = remote.$on('settings/document-updated', function (ns) {
+      var liveRemote = currentRemote();
+      if (liveRemote) {
+        offRemote = liveRemote.$on('settings/document-updated', function (ns) {
           if (ns !== nsRef) return;
           load();
         });
@@ -2816,7 +2849,8 @@ function SettingsPage(props) {
 
     var refresh = function () {
       setLoading(true);
-      requestRefresh(remote, viewRef.current, {
+      requestRefresh(currentRemote(), viewRef.current, {
+        getRemote: currentRemote,
         onView: apply,
         onDone: function (ok, m) {
           setLoading(false);
@@ -3985,6 +4019,11 @@ function SettingsPage(props) {
       // 阶梯重试，不要挂出一个读不到数据的空壳。
       if (!slots || !remote) return false;
       mounted = true;
+      var getRemote = function () {
+        var r = null;
+        try { r = remoteOf(); } catch (e) { r = null; }
+        return r || remote;
+      };
       var locale = ensureLocale();
 
       ctx.effect(function () {
@@ -4042,7 +4081,7 @@ function SettingsPage(props) {
       slots.inject('shell.overlay', function () {
         return slots.register(
           meta('shell.overlay', 'opencode-go-usage-float', 30, 'label.float'),
-          function (p) { return React.createElement(UsageFloat, Object.assign({}, p, { remote: remoteOf() || remote, t: guardT(p.t || currentT()) })); }
+          function (p) { return React.createElement(UsageFloat, Object.assign({}, p, { remote: getRemote(), getRemote: getRemote, t: guardT(p.t || currentT()) })); }
           // （remoteOf() 每次渲染重取：客户端服务在宿主热更新后会被替换，闭包捕获会读到失效实例）
         );
       });
@@ -4081,7 +4120,7 @@ function SettingsPage(props) {
         if (locale) pageMeta.locale = LOCALE_NS;
         return slots.register(pageMeta, function (ownerProps) {
           return React.createElement(SidebarPage, Object.assign({}, ownerProps, {
-            remote: remoteOf() || remote, t: guardT(ownerProps.t || currentT()), sidebarApi: sidebarApi
+            remote: getRemote(), getRemote: getRemote, t: guardT(ownerProps.t || currentT()), sidebarApi: sidebarApi
           }));
         });
       });
@@ -4091,7 +4130,7 @@ function SettingsPage(props) {
         var timer = null;
         var step = function () {
           tries += 1;
-          readNs(remote).then(function (nv) {
+          readNs(getRemote()).then(function (nv) {
             var v = nsValue(nv) || {};
             if (v.sidebarEntry !== undefined) { sidebarApi.apply(v.sidebarEntry === true); return; }
             if (tries < 40) timer = setTimeout(step, 250);
@@ -4103,7 +4142,7 @@ function SettingsPage(props) {
       slots.inject('settings.section', function () {
         return slots.register(
           meta('settings.section', 'opencode-go-usage', 31, 'settings.title'),
-          function (p) { return React.createElement(SettingsPage, Object.assign({}, p, { remote: remoteOf() || remote, t: guardT(p.t || currentT()), sidebarApi: sidebarApi })); }
+          function (p) { return React.createElement(SettingsPage, Object.assign({}, p, { remote: getRemote(), getRemote: getRemote, t: guardT(p.t || currentT()), sidebarApi: sidebarApi })); }
         );
       });
       // 设置导航图标：0.2.2 起官方提供 settings.section.icon（id 必须等于 settings.section 的 id）。
@@ -4139,4 +4178,3 @@ function SettingsPage(props) {
   module.exports = { name: 'opencode-go-usage', inject: ['slots', 'locale', 'remote', 'remote.settings'], apply: apply };
   return module.exports;
 }});
-

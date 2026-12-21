@@ -1,3 +1,15 @@
+## 3.6.7
+
+### 修复
+- 修复点击浮窗刷新时偶发失败的问题：手动刷新现在先用当前 `remote` 重新读取宿主最新配置，再递增 `refreshRequest`，避免浮窗旧快照算出相同计数、宿主不触发刷新；浮窗与设置页“手动刷新”现在共用同一路径。
+- 手动刷新等待上限由 7.2 秒放宽到 15 秒，连续点击保护时间同步调整。
+
+---
+
+### Fixes
+- Fixed intermittent failures when refreshing from the floating pill: manual refresh now re-reads the latest host configuration through the current `remote` before incrementing `refreshRequest`, preventing a stale pill snapshot from producing an unchanged counter and skipping the host refresh. The pill and Settings "Refresh now" now share the same path.
+- Increased the manual refresh wait limit from 7.2 seconds to 15 seconds and adjusted the busy watchdog accordingly.
+
 ## 3.6.6
 
 ### 兼容性
