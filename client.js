@@ -3950,8 +3950,15 @@ function SettingsPage(props) {
       var remote = null;
       var settings = null;
       try { remote = ctx.remote || ctx.get('remote'); } catch (e) { remote = null; }
-      try { settings = (remote && remote.settings) || ctx.get('remote.settings'); } catch (e2) { settings = null; }
       if (!remote || typeof remote !== 'object' || typeof remote.$on !== 'function') return null;
+      // 关联服务键：DSH 0.4 起用 `remote:settings`，旧版是 `remote.settings`。
+      // 两种键名都用 ctx.get 探测（不强制声明注入），从而同一份客户端同时兼容 0.1.7 ~ 0.4.x；
+      // 只有在宿主允许属性访问（已注入对应键）时才回退读 remote.settings。
+      try { settings = ctx.get('remote:settings'); } catch (e2) { settings = null; }
+      if (!settings) { try { settings = ctx.get('remote.settings'); } catch (e3) { settings = null; } }
+      if (!settings) {
+        try { settings = remote.settings; } catch (e4) { settings = null; }
+      }
       if (!settings || typeof settings !== 'object' || typeof settings.describe !== 'function' || typeof settings.update !== 'function') return null;
       return { $on: remote.$on.bind(remote), settings: settings };
     };
@@ -4162,6 +4169,16 @@ function SettingsPage(props) {
     };
     ensureLocale();
     if (mount()) return;
+    // 0.4 起远程子服务键为 remote:settings，旧版为 remote.settings；两种键都交给 Cordis 的
+    // ctx.inject 监听（新版会把旧点号键规范化成冒号键），任一就绪就立刻挂载。这样不必把
+    // 版本相关的键写死在静态 inject 里，也不会因为子服务晚于 apply 就绪而错过挂载窗口。
+    var waitService = function (key) {
+      try {
+        if (typeof ctx.inject === 'function') ctx.inject([key], function () { mount(); });
+      } catch (e) { /* 老内核没有 ctx.inject 时由下方轮询兜底 */ }
+    };
+    waitService('remote:settings');
+    waitService('remote.settings');
     var tries = 0;
     var timer = null;
     var poll = function () {
@@ -4174,7 +4191,8 @@ function SettingsPage(props) {
     ctx.effect(function () { return function () { if (timer !== null) clearTimeout(timer); }; });
   }
 
-  // 客户端 inject：remote.settings 显式声明（官方写法），ctx.get 兜底保留，双保险。
-  module.exports = { name: 'opencode-go-usage', inject: ['slots', 'locale', 'remote', 'remote.settings'], apply: apply };
+  // 客户端 inject：不把 remote 子服务键写死在 inject 里 —— 0.4 起是 remote:settings，
+  // 0.1.7 ~ 0.3.x 是 remote.settings；apply 内用 ctx.get 同时探测两种键，兼容新旧宿主。
+  module.exports = { name: 'opencode-go-usage', inject: ['slots', 'locale', 'remote'], apply: apply };
   return module.exports;
 }});

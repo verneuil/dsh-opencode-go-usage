@@ -70,7 +70,7 @@ check('engines.dsh covers the hosts we have tested', () => {
   if (!m) return false
   const floor = [Number(m[1]), Number(m[2]), Number(m[3])]
   // 升级 DSH 并实测后，把新版本加进这里（同时更新 LOCAL_DEV_NOTES/11 的兼容矩阵）
-  const tested = ['0.2.1-rc.3', '0.2.1-rc.5']
+  const tested = ['0.2.1-rc.3', '0.2.1-rc.5', '0.4.0-rc.1']
   return tested.every((v) => {
     const base = v.split('-')[0].split('.').map(Number)
     return base[0] > floor[0] || (base[0] === floor[0] && (base[1] > floor[1] || (base[1] === floor[1] && base[2] >= floor[2])))
@@ -85,6 +85,7 @@ check('dsh.bundle.patch points at an existing file', () => {
   return exists(declared.replace(/^\.\//, ''))
 })
 check('dsh.client.platform === "web"', () => pkg.dsh?.client?.platform === 'web')
+check('compatibility matrix declares 0.4.0-rc.1+', () => Boolean(pkg.dsh?.compatibility?.dshReleases?.['0.4.0-rc.1+']))
 check('files[] covers every shipped entry', () => {
   const files = Array.isArray(pkg.files) ? pkg.files : []
   return ['index.js', 'client.js', 'go-fetch.js', 'go-data.js', 'cordis.patch.yml', 'locale', 'icon.svg', 'README.md', 'README.zh.md', 'CHANGELOG.md', 'LICENSE']
@@ -109,6 +110,8 @@ check('exports name', () => /export\s+const\s+name\b/.test(host))
 check('exports apply', () => /export\s+(async\s+)?function\s+apply\b/.test(host) || /export\s*\{[^}]*\bapply\b[^}]*\}/.test(host))
 check('exports Config', () => /export\s+const\s+Config\b/.test(host))
 check('declares inject', () => /export\s+const\s+inject\b/.test(host))
+check('host inject avoids the removed timer service key', () => /export\s+const\s+inject\s*=\s*\["settings"\]/.test(host))
+check('host uses effect-managed native timers (cross-version)', () => host.includes('function hostTimeout(') && host.includes('function hostInterval(') && !/ctx\.(timeout|interval)\(/.test(host))
 check('no static import of host packages (sandbox L5 regression guard)', () => !/^import\s[^;]*from\s+['"]@deepseek-ai\//m.test(host))
 check('schemastery resolved lazily in two stages', () => host.includes('createRequire') && host.includes('await import("@deepseek-ai/schemastery")'))
 check('Config degrades to an inline Standard Schema', () => host.includes('looseConfig') && host.includes('"~standard"') && host.includes('realConfig || looseConfig'))
@@ -130,6 +133,8 @@ for (const [label, needle] of [
 }
 check('client registers the 0.2.2+ settings.section.icon slot', () => client.includes("slots.inject('settings.section.icon'"))
 check('client gates the legacy nav-icon CSS on host capability', () => client.includes("data-ocgu-icon") && client.includes("[data-ocgu-nav][data-ocgu-icon]::before{display:none}"))
+check('client inject avoids version-specific remote settings key', () => /inject:\s*\['slots', 'locale', 'remote'\]/.test(client))
+check('client probes both remote settings service keys', () => client.includes("ctx.get('remote:settings')") && client.includes("ctx.get('remote.settings')"))
 
 console.log('# ring mapping')
 check('Config declares the three ring fields', () => ['ringOuter', 'ringMiddle', 'ringInner'].every((k) => read('index.js').includes('  ' + k + ': z.string()')))

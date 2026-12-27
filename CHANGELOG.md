@@ -1,3 +1,17 @@
+## 3.6.8
+
+### 兼容性
+- 适配 DeepSeek Harness `0.4.0-rc.1`：0.4 起 `timer` 服务改名为 `std:timer`，宿主侧不再注入已被移除的 `timer`，改为由 `ctx.effect` 托管清理的标准定时器，同时兼容 0.1.7 ~ 0.4.x。
+- 客户端不再把 `remote.settings` / `remote:settings` 写死在静态 `inject` 里，而是同时探测两种关联服务键并用 `ctx.inject` 等待任一就绪，兼容新旧宿主。
+- `package.json` 的兼容清单补充 `0.4.0-rc.1+`。
+
+---
+
+### Compatibility
+- Adapted to DeepSeek Harness `0.4.0-rc.1`: since 0.4 the `timer` service is renamed `std:timer`, so the host half no longer injects the removed `timer` service and instead uses standard timers cleanup-managed by `ctx.effect`, keeping compatibility with 0.1.7 ~ 0.4.x.
+- The client no longer hard-codes `remote.settings` / `remote:settings` in its static `inject`; it probes both associated service keys and waits for either with `ctx.inject`, supporting old and new hosts.
+- Added `0.4.0-rc.1+` to the compatibility matrix in `package.json`.
+
 ## 3.6.7
 
 ### 修复
