@@ -1,16 +1,24 @@
 ## 3.6.8
 
 ### 兼容性
-- 适配 DeepSeek Harness `0.4.0-rc.1`：0.4 起 `timer` 服务改名为 `std:timer`，宿主侧不再注入已被移除的 `timer`，改为由 `ctx.effect` 托管清理的标准定时器，同时兼容 0.1.7 ~ 0.4.x。
-- 客户端不再把 `remote.settings` / `remote:settings` 写死在静态 `inject` 里，而是同时探测两种关联服务键并用 `ctx.inject` 等待任一就绪，兼容新旧宿主。
-- `package.json` 的兼容清单补充 `0.4.0-rc.1+`。
+- 适配 DeepSeek Harness `0.4.0-rc.1`，并保持对 0.1.7 及后续版本的兼容。感谢 @Floairw 的贡献。
+
+### 修复
+- 修复手动刷新可能误报“刷新超时”的问题：宿主侧将模型表、汇率、用量与余额四个独立请求改为并发执行，不再顺序累加耗时；手动刷新整体等待上限由 15 秒调整为 20 秒，浮窗防连点保护时间同步调整。
+
+### 改进
+- 更新内置兜底数据（2026-12-27）：模型表由 37 个增加到 42 个；新增 Beam Contributor、DeepSeek V4.1 Flash 1214 Fast、Gemini Decision 2、GLM-5.3 Fast、GLM-5.4、Hy4.1 flash、Jev 1.16、Kimi K3.1 Pro Fast、Kimi K3.2 Flash、MiniMax M4、Muse Ember 1.1、Step 5、SubQ Savant 1.4、SubQ Savant 1.5；移除 Beam Free、HungerG Free、Hy3、Hy4 flash Free、Hy4 preview、Kimi K2.7 Code、Muse Spark 1.2 Contributor、Muse Spark 1.3 Contributor、Step 5 Preview；DeepSeek V4.1 Flash 名称由 1017 更新为 1214，Gemini 4 Argon 额度由 30 调整为 15；汇率快照更新到 27 Dec 2026（1 USD = 6.690327 CNY）。
 
 ---
 
 ### Compatibility
-- Adapted to DeepSeek Harness `0.4.0-rc.1`: since 0.4 the `timer` service is renamed `std:timer`, so the host half no longer injects the removed `timer` service and instead uses standard timers cleanup-managed by `ctx.effect`, keeping compatibility with 0.1.7 ~ 0.4.x.
-- The client no longer hard-codes `remote.settings` / `remote:settings` in its static `inject`; it probes both associated service keys and waits for either with `ctx.inject`, supporting old and new hosts.
-- Added `0.4.0-rc.1+` to the compatibility matrix in `package.json`.
+- Adapted to DeepSeek Harness `0.4.0-rc.1` while remaining compatible with 0.1.7 and later versions. Thanks to @Floairw for the contribution.
+
+### Fixes
+- Fixed false manual-refresh timeouts: the host now fetches the model list, exchange rate, usage and balance concurrently instead of sequentially; the manual-refresh overall wait limit was increased from 15 seconds to 20 seconds, with the floating-pill busy watchdog adjusted accordingly.
+
+### Improvements
+- Refreshed the bundled fallback data (2026-12-27): the model list grew from 37 to 42 entries; added Beam Contributor, DeepSeek V4.1 Flash 1214 Fast, Gemini Decision 2, GLM-5.3 Fast, GLM-5.4, Hy4.1 flash, Jev 1.16, Kimi K3.1 Pro Fast, Kimi K3.2 Flash, MiniMax M4, Muse Ember 1.1, Step 5, SubQ Savant 1.4 and SubQ Savant 1.5; removed Beam Free, HungerG Free, Hy3, Hy4 flash Free, Hy4 preview, Kimi K2.7 Code, Muse Spark 1.2 Contributor, Muse Spark 1.3 Contributor and Step 5 Preview; renamed DeepSeek V4.1 Flash from 1017 to 1214 and lowered the Gemini 4 Argon quota from 30 to 15; the FX snapshot is updated to 27 Dec 2026 (1 USD = 6.690327 CNY).
 
 ## 3.6.7
 

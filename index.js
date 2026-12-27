@@ -620,10 +620,38 @@ function applyImpl(ctx, config) {
       const ocg = resolved[0]
       const ds = resolved[1]
 
-      // 模型表与汇率不依赖任何 Key：先抓落，保证「配额」与「币种换算」在任何情况下都有数据。
-      // 手动刷新走 force（强制重抓），自动刷新按 TTL（模型表 24h / 汇率 1h）复用缓存。
-      const go = await ensureGoModels(force)
-      const fx = await ensureFx(force)
+      // 两侧凭据都还没就绪：既不落盘也不改客户端状态，只按阶梯重试。
+      // 否则会把上一次的良好快照覆盖成「未配置 Key」，浮窗一直报错。
+      const ocgNotReady = !ocg.key && !ocg.answered
+      const dsNotReady = !ds.key && !ds.answered
+      const bothNotReady = ocgNotReady && dsNotReady
+
+      // 模型表、汇率、用量、余额四个网络请求互相独立：全部并行启动，总耗时取最慢一项，
+      // 不再让模型表 → 汇率 → 用量 → 余额顺序累加。手动刷新走 force（强制重抓），
+      // 自动刷新按 TTL（模型表 24h / 汇率 1h）复用缓存。
+      const goPromise = ensureGoModels(force)
+      const fxPromise = ensureFx(force)
+      // 把用量/余额的失败转成已决值，避免在等待其它请求时产生未处理的 Promise rejection。
+      const usagePromise = (!ocgNotReady && ocg.key)
+        ? fetchUsage(ocg.key).then(
+          function (value) { return { ok: true, value: value } },
+          function (error) { return { ok: false, error: error } },
+        )
+        : null
+      const balancePromise = (!dsNotReady && ds.key)
+        ? fetchBalance(ds.key).then(
+          function (value) { return { ok: true, value: value } },
+          function (error) { return { ok: false, error: error } },
+        )
+        : null
+
+      // 「更新中」先落盘：客户端见到 refreshTick 变化即点亮边框流光（自动刷新因此与手动点击同款动效），
+      // 结果落盘后客户端再转全绿/全红 + 3 秒淡出。放在这里而不是函数入口：上面那条提前返回
+      // （两把 Key 都还没就绪）不会真正拉取，不该让浮窗空转流光。
+      if (!bothNotReady) await writeBack({ refreshTick: cfg.refreshTick + 1 })
+
+      const go = await goPromise
+      const fx = await fxPromise
       const auxPatch = {
         pluginVersion: PLUGIN_VERSION,
         goModels: go.models,
@@ -637,22 +665,13 @@ function applyImpl(ctx, config) {
         fxError: fx.error,
       }
 
-      // 两侧凭据都还没就绪：既不落盘也不改客户端状态，只按阶梯重试。
-      // 否则会把上一次的良好快照覆盖成「未配置 Key」，浮窗一直报错。
-      const ocgNotReady = !ocg.key && !ocg.answered
-      const dsNotReady = !ds.key && !ds.answered
-      if (ocgNotReady && dsNotReady) {
+      if (bothNotReady) {
         // 两把 Key 都没就绪：用量/余额字段一律不碰（避免把上一次的良好快照覆盖成「未配置」），
         // 但模型表与汇率仍要落盘 —— 「配额参考模型」下拉框必须始终有可选项。
         await writeBack(auxPatch)
         scheduleMissingRetry()
         return
       }
-
-      // 「更新中」先落盘：客户端见到 refreshTick 变化即点亮边框流光（自动刷新因此与手动点击同款动效），
-      // 结果落盘后客户端再转全绿/全红 + 3 秒淡出。放在这里而不是函数入口：上面那条提前返回
-      // （两把 Key 都还没就绪）不会真正拉取，不该让浮窗空转流光。
-      await writeBack({ refreshTick: cfg.refreshTick + 1 })
 
       const patch = {}
 
@@ -665,12 +684,13 @@ function applyImpl(ctx, config) {
         fetchRetryStep = 0
         patch.keyStatus = ocg.status
         patch.keyHint = ocg.hint
-        try {
-          patch.usage = await fetchUsage(ocg.key)
+        const usage = await usagePromise
+        if (usage.ok) {
+          patch.usage = usage.value
           patch.usageError = ""
           lastGoodUsage = { keyStatus: ocg.status, keyHint: ocg.hint, usage: patch.usage }
-        } catch (e) {
-          patch.usageError = describeError(e)
+        } else {
+          patch.usageError = describeError(usage.error)
           // 保住最后已知用量：一次抖动不该让进度条从「本月 2%」掉成「--」，
           // 更不该把这个空值写进配置持久化下来。
           patch.usage = lastGoodUsage ? lastGoodUsage.usage : {}
@@ -704,12 +724,13 @@ function applyImpl(ctx, config) {
         fetchRetryStep = 0
         patch.balanceKeyStatus = ds.status
         patch.balanceKeyHint = ds.hint
-        try {
-          patch.balance = await fetchBalance(ds.key)
+        const balance = await balancePromise
+        if (balance.ok) {
+          patch.balance = balance.value
           patch.balanceError = ""
           lastGoodBalance = { keyStatus: ds.status, keyHint: ds.hint, balance: patch.balance }
-        } catch (e) {
-          patch.balanceError = describeError(e)
+        } else {
+          patch.balanceError = describeError(balance.error)
           patch.balance = lastGoodBalance ? lastGoodBalance.balance : {}
           scheduleFetchRetry()
         }

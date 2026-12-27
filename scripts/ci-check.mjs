@@ -112,6 +112,13 @@ check('exports Config', () => /export\s+const\s+Config\b/.test(host))
 check('declares inject', () => /export\s+const\s+inject\b/.test(host))
 check('host inject avoids the removed timer service key', () => /export\s+const\s+inject\s*=\s*\["settings"\]/.test(host))
 check('host uses effect-managed native timers (cross-version)', () => host.includes('function hostTimeout(') && host.includes('function hostInterval(') && !/ctx\.(timeout|interval)\(/.test(host))
+check('host starts model, FX, usage and balance requests concurrently', () => {
+  const a = host.indexOf('const goPromise = ensureGoModels(force)')
+  const b = host.indexOf('const fxPromise = ensureFx(force)')
+  const c = host.indexOf('const usagePromise =')
+  const d = host.indexOf('const balancePromise =')
+  return a >= 0 && b > a && c > b && d > c && host.indexOf('await goPromise') > d
+})
 check('no static import of host packages (sandbox L5 regression guard)', () => !/^import\s[^;]*from\s+['"]@deepseek-ai\//m.test(host))
 check('schemastery resolved lazily in two stages', () => host.includes('createRequire') && host.includes('await import("@deepseek-ai/schemastery")'))
 check('Config degrades to an inline Standard Schema', () => host.includes('looseConfig') && host.includes('"~standard"') && host.includes('realConfig || looseConfig'))
@@ -135,6 +142,7 @@ check('client registers the 0.2.2+ settings.section.icon slot', () => client.inc
 check('client gates the legacy nav-icon CSS on host capability', () => client.includes("data-ocgu-icon") && client.includes("[data-ocgu-nav][data-ocgu-icon]::before{display:none}"))
 check('client inject avoids version-specific remote settings key', () => /inject:\s*\['slots', 'locale', 'remote'\]/.test(client))
 check('client probes both remote settings service keys', () => client.includes("ctx.get('remote:settings')") && client.includes("ctx.get('remote.settings')"))
+check('client manual refresh timeout is 20 seconds', () => /finish\(false, ERR_TIMEOUT, null\);\s*\}, 20000\)/.test(client) && !client.includes('maxTries'))
 
 console.log('# ring mapping')
 check('Config declares the three ring fields', () => ['ringOuter', 'ringMiddle', 'ringInner'].every((k) => read('index.js').includes('  ' + k + ': z.string()')))

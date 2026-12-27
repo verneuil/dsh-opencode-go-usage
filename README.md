@@ -241,7 +241,7 @@ The settings page covers the common options; fields in the table below can also 
 - **UI language**: the pill and settings page support **Chinese and English**, following the DSH language setting; **error details** returned by the API layer (e.g. 401/403, unexpected payloads) are currently still in Chinese.
 - **Quota amounts are estimates**: the official API does not expose “how much quota this model has left right now”; the plugin estimates it from **that model's Go-tier monthly quota × used percentage this month**, for reference only. The monthly percentage is progress for the **whole plan**, not that model's own consumption share. **Go Plus / Go Teams tiers are not included yet** (always calculated as Go tier).
 - **FX affects display only**: DeepSeek balance is denominated in CNY and quota in USD; conversion only affects display (`auto` = ¥ in Chinese, ＄ in English) and never changes any actual bill.
-- **The model list may lag**: the built-in snapshot is official data as of 2026-11-26; it updates with refreshes when online, and offline/fetch failures show the built-in snapshot with a label.
+- **The model list may lag**: the built-in snapshot is official data as of 2026-12-27; it updates with refreshes when online, and offline/fetch failures show the built-in snapshot with a label.
 - **Use at your own risk**: this software is provided “as is” under the MIT licence, without warranty of any kind.
 
 ## License

@@ -787,39 +787,49 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       try { r = getRemote(); } catch (e) { r = null; }
       return r || remote;
     };
+    var finished = false;
+    var pollTimer = null;
+    var timeoutTimer = null;
+    var finish = function (ok, msg, nv) {
+      if (finished) return;
+      finished = true;
+      if (pollTimer !== null) clearInterval(pollTimer);
+      if (timeoutTimer !== null) clearTimeout(timeoutTimer);
+      if (nv && opts.onView) opts.onView(nv);
+      if (opts.onDone) opts.onDone(ok, msg, nv);
+    };
     if (opts.onStart) opts.onStart();
+    // 手动刷新整体等待上限 20 秒（包含读取最新配置、写入 refreshRequest 与等待 lastUpdated）。
+    timeoutTimer = setTimeout(function () {
+      finish(false, ERR_TIMEOUT, null);
+    }, 20000);
     readNs(currentRemote()).then(function (cur) {
+      if (finished) return;
       var r = currentRemote();
       var base = cur || view || {};
       var before = nsValue(base).lastUpdated || '';
       var nextReq = (nsValue(base).refreshRequest || 0) + 1;
       updateNs(r, base, { refreshRequest: nextReq }, function (err, newView) {
+        if (finished) return;
         if (err || !newView) {
-          if (opts.onDone) opts.onDone(false, err || '', null);
+          finish(false, err || '', null);
           return;
         }
         if (opts.onView) opts.onView(newView);
-        var tries = 0;
-        var maxTries = 25; // 15s (25 × 600ms): keep manual refresh feedback bounded
-        var iv = setInterval(function () {
-          tries++;
+        pollTimer = setInterval(function () {
           readNs(currentRemote()).then(function (nv) {
+            if (finished) return;
+            // readNs 暂时拿不到快照时继续等，由整体 20 秒 timeoutTimer 收尾。
             if (!nv) return;
             var val = nsValue(nv);
             if (val.lastUpdated && val.lastUpdated !== before) {
-              clearInterval(iv);
-              if (opts.onView) opts.onView(nv);
-              if (opts.onDone) opts.onDone(!(val.usageError || val.balanceError), val.usageError || val.balanceError || '', nv);
-            } else if (tries >= maxTries) {
-              clearInterval(iv);
-              if (opts.onView) opts.onView(nv);
-              if (opts.onDone) opts.onDone(false, ERR_TIMEOUT, nv);
+              finish(!(val.usageError || val.balanceError), val.usageError || val.balanceError || '', nv);
             }
           }).catch(function () {});
         }, 600);
       });
     }).catch(function (e) {
-      if (opts.onDone) opts.onDone(false, String((e && e.message) || e), null);
+      finish(false, String((e && e.message) || e), null);
     });
   }
 
@@ -1943,8 +1953,8 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       if (manualBusyRef.current) return;
       manualBusyRef.current = true;
       // 看门狗：宿主 settings.update 若既不 resolve 也不 reject（极端挂起），等过刷新等待窗口再解锁，
-      // 否则「手动刷新」会永久点不动；不能早于 requestRefresh 的 15 秒等待上限。
-      var busyWatchdog = setTimeout(function () { manualBusyRef.current = false; }, 16000);
+      // 否则「手动刷新」会永久点不动；不能早于 requestRefresh 的 20 秒等待上限。
+      var busyWatchdog = setTimeout(function () { manualBusyRef.current = false; }, 22000);
       stopAutoLoading();
       if (revertRef.current) { clearTimeout(revertRef.current); revertRef.current = null; }
       requestRefresh(currentRemote(), viewRef.current, {
