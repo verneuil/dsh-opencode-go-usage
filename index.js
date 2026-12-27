@@ -44,7 +44,10 @@ const z = zReal || makeSchemaShim();
 import { GO_DATA_SNAPSHOT, fetchGoModelsLive, fetchFxLive, USER_AGENT as GO_USER_AGENT } from "./go-fetch.js"
 
 export const name = "opencode-go-usage"
-export const inject = ["settings", "timer"]
+// DSH 0.4.0-alpha.2 起 timer 服务改名为 std:timer，旧版没有该服务。
+// 本插件的定时器改为直接使用标准定时器并由 ctx.effect 托管清理，因此只声明 settings，
+// 不再依赖任何版本的 timer 服务键，可同时兼容 0.1.7 ~ 0.4.x。
+export const inject = ["settings"]
 
 // ── 官方契约（DSH 0.1.7）────────────────────────────────────────────────────────
 // 插件导出 Config，Loader 解析后以第二个参数传给 apply；字段必须标记 `.volatile()`
@@ -402,6 +405,22 @@ function outsideTransaction(ctx, run) {
   return run()
 }
 
+// 跨 DSH 版本的定时器：直接使用标准定时器，并把清理函数登记到插件自己的 effect 上
+// （插件卸载时自动 clearTimeout / clearInterval），不依赖 Cordis 的 timer / std:timer 服务键。
+function hostTimeout(ctx, callback, delay) {
+  return ctx.effect(function () {
+    const id = setTimeout(callback, delay)
+    return function () { clearTimeout(id) }
+  })
+}
+
+function hostInterval(ctx, callback, delay) {
+  return ctx.effect(function () {
+    const id = setInterval(callback, delay)
+    return function () { clearInterval(id) }
+  })
+}
+
 function applyImpl(ctx, config) {
   // ── 启动能力自检（护栏）─────────────────────────────────────────────────────
   // 宿主 API 契约变更时给出可读警告并安全跳过，而不是抛 TypeError 让整条目静默不激活。
@@ -411,9 +430,8 @@ function applyImpl(ctx, config) {
   if (typeof ctx.effect !== "function") missing.push("ctx.effect()")
   if (typeof ctx.on !== "function") missing.push("ctx.on()")
   if (typeof ctx.get !== "function") missing.push("ctx.get()")
-  if (typeof ctx.timeout !== "function" || typeof ctx.interval !== "function") missing.push("ctx.timeout()/ctx.interval()")
   if (missing.length > 0) {
-    const msg = `[opencode-go-usage] 宿主契约不匹配，已跳过激活（本插件按 DSH 0.1.7 插件契约编写）。缺失：${missing.join("、")}。请把 DSH 回退到已验证版本，或更新本插件。`
+    const msg = `[opencode-go-usage] 宿主契约不匹配，已跳过激活（本插件按 DSH 0.1.7–0.4.x 插件契约编写）。缺失：${missing.join("、")}。请把 DSH 回退到已验证版本，或更新本插件。`
     const logger = typeof ctx.logger === "function" ? ctx.logger("opencode-go-usage") : null
     if (logger && typeof logger.warn === "function") logger.warn(msg)
     else console.warn(msg)
@@ -500,7 +518,7 @@ function applyImpl(ctx, config) {
     if (missingRetries >= MISSING_RETRY_DELAYS.length) return
     const delay = MISSING_RETRY_DELAYS[missingRetries]
     missingRetries++
-    retryDisposers.push(ctx.timeout(function () { refreshAll().catch(function () {}) }, delay))
+    retryDisposers.push(hostTimeout(ctx, function () { refreshAll().catch(function () {}) }, delay))
     trimRetries()
   }
   function trimRetries() {
@@ -515,7 +533,7 @@ function applyImpl(ctx, config) {
     if (fetchRetryStep >= FETCH_RETRY_DELAYS.length) return
     const delay = FETCH_RETRY_DELAYS[fetchRetryStep]
     fetchRetryStep++
-    retryDisposers.push(ctx.timeout(function () { refreshAll().catch(function () {}) }, delay))
+    retryDisposers.push(hostTimeout(ctx, function () { refreshAll().catch(function () {}) }, delay))
     trimRetries()
   }
 
@@ -728,7 +746,7 @@ function applyImpl(ctx, config) {
     }
     const mins = readCfg().refreshMinutes
     const m = Number.isFinite(mins) ? Math.min(1440, Math.max(0.5, mins)) : 5
-    autoDisposer = ctx.interval(function () { refreshAll().catch(function () {}) }, Math.max(30000, Math.round(m * 60000)))
+    autoDisposer = hostInterval(ctx, function () { refreshAll().catch(function () {}) }, Math.max(30000, Math.round(m * 60000)))
   }
 
   // 客户端写入配置（两把 Key / refreshMinutes / refreshRequest / 锚点）→ 响应。

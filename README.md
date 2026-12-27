@@ -122,6 +122,7 @@ Reload when prompted.
 
 - **Host version gate**: the package declares `engines.dsh: ">=0.1.7"`.
 - **Verified releases**: both 0.2.x and `0.3.0-rc.1` have been run for real, with the pill, settings page, sidebar entry and config snapshot reads/writes working.
+- **DSH `0.4.0-rc.1`**: migrated for the `timer` → `std:timer` service rename and the `remote:settings` associated-service key. Host activation, snapshot write-back, client slot registration, the floating pill, the settings page and the manual refresh path were verified on `0.4.0-rc.1`.
 - **If the host refuses to load it**: add an exact exemption to that profile's `compatibility.json` — **no plugin change is required**:
 
   ```json
