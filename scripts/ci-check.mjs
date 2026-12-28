@@ -143,6 +143,7 @@ check('client gates the legacy nav-icon CSS on host capability', () => client.in
 check('client inject avoids version-specific remote settings key', () => /inject:\s*\['slots', 'locale', 'remote'\]/.test(client))
 check('client probes both remote settings service keys', () => client.includes("ctx.get('remote:settings')") && client.includes("ctx.get('remote.settings')"))
 check('client manual refresh timeout is 20 seconds', () => /finish\(false, ERR_TIMEOUT, null\);\s*\}, 20000\)/.test(client) && !client.includes('maxTries'))
+check('client contributes bundle settings panel for its own DSH 0.4 bundle', () => client.includes("slots.inject('plugins.bundle.settings'") && client.includes("subject.kind !== 'bundle'") && client.includes("subject.pkg.name !== '@verneuil/dsh-opencode-go-usage'") && client.includes('embedded: true'))
 
 console.log('# ring mapping')
 check('Config declares the three ring fields', () => ['ringOuter', 'ringMiddle', 'ringInner'].every((k) => read('index.js').includes('  ' + k + ': z.string()')))

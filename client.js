@@ -394,6 +394,10 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     '.ocgu-field[data-layout="inline"]>.ocgu-field-right{flex:0 0 auto;margin-left:auto}' +
     '.ocgu-field[data-layout="inline"] .ocgu-field-title{white-space:normal}' +
     '.ocgu-tabs .ocgu-seg{flex:0 0 auto;gap:4px;padding:2px}' +
+    // 嵌入插件管理器的 Bundle 设置页签时：去掉外层标题，标签与字段在窄栏内允许换行
+    '.ocgu-embedded{width:100%;min-width:0}' +
+    '.ocgu-embedded>.ocgu-tabs{flex-wrap:wrap;margin-top:0}' +
+    '.ocgu-embedded .ocgu-field[data-layout="inline"]{flex-wrap:wrap}' +
     // 标签：更宽、高度压到与「恢复默认设置」按钮等高（按钮 28px = 24px 标签 + 上下各 2px 容器内边距）
     '.ocgu-tabs .ocgu-seg-item{height:24px;padding:0 22px;font-size:13px;line-height:1;border-radius:7px}' +
     '.ocgu-tabs .ocgu-msg{margin-left:auto}' +
@@ -2577,6 +2581,7 @@ function SettingsPage(props) {
     try { if (typeof props.getRemote === 'function') remote = props.getRemote(); } catch (e) { remote = null; }
     if (!remote) remote = props.remote;
     var t = props.t || tZh;
+    var embedded = props.embedded === true;
     var getRemote = (typeof props.getRemote === 'function') ? props.getRemote : function () { return remote; };
     var currentRemote = function () {
       var r = null;
@@ -3458,8 +3463,11 @@ function SettingsPage(props) {
     };
 
     // 配色变量写在本根节点上，设置页内所有进度条 / 预览 / 三环预览都从这里继承
-    return React.createElement('div', { style: Object.assign({ padding: '4px 0 20px' }, colorVarStyle(value)) },
-      React.createElement('div', { className: 'ocgu-title-row' },
+    return React.createElement('div', {
+      className: embedded ? 'ocgu-embedded' : undefined,
+      style: Object.assign({ padding: embedded ? '0 0 20px' : '4px 0 20px' }, colorVarStyle(value))
+    },
+      embedded ? null : React.createElement('div', { className: 'ocgu-title-row' },
         React.createElement('div', { className: 'ocgu-sec' }, t('settings.title')),
         React.createElement('button', {
           className: 'ocgu-iconbtn', onClick: openRepo,
@@ -4160,6 +4168,21 @@ function SettingsPage(props) {
         return slots.register(
           meta('settings.section', 'opencode-go-usage', 31, 'settings.title'),
           function (p) { return React.createElement(SettingsPage, Object.assign({}, p, { remote: getRemote(), getRemote: getRemote, t: guardT(p.t || currentT()), sidebarApi: sidebarApi })); }
+        );
+      });
+      // DSH 0.4 起：插件管理器的 Bundle 详情「设置」页签。复用同一套设置页，只对本插件返回内容；
+      // 旧宿主没有 plugins.bundle.settings 槽位时 slots.inject 不会触发，原有入口不受影响。
+      slots.inject('plugins.bundle.settings', function () {
+        return slots.register(
+          meta('plugins.bundle.settings', 'opencode-go-usage', 31, 'settings.title'),
+          function (p) {
+            var subject = p && p.subject;
+            if (!subject || subject.kind !== 'bundle' || !subject.pkg || subject.pkg.name !== '@verneuil/dsh-opencode-go-usage') return null;
+            return React.createElement(SettingsPage, Object.assign({}, p, {
+              remote: getRemote(), getRemote: getRemote,
+              t: guardT((p && p.t) || currentT()), sidebarApi: sidebarApi, embedded: true
+            }));
+          }
         );
       });
       // 设置导航图标：0.2.2 起官方提供 settings.section.icon（id 必须等于 settings.section 的 id）。

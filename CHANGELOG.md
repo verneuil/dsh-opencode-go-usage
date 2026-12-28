@@ -1,3 +1,13 @@
+## 3.7.0
+
+### 新功能
+- DeepSeek Harness插件管理页中，本插件的详情页也可显示完整的设置菜单了；原生设置菜单与可选的侧边栏入口保持不变。
+
+---
+
+### Features
+- The plugin's detail page in the DeepSeek Harness Plugin Manager now also shows the complete settings menu; the native Settings menu and optional sidebar entry remain unchanged.
+
 ## 3.6.8
 
 ### 兼容性
