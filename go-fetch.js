@@ -6,8 +6,8 @@
  *   · 解析失败一律抛错 —— 由调用方回退到 go-data.js 的内置快照并**明确报错**，绝不静默降级。
  *   · 官方页面是服务端渲染的 <table>：两张 Monthly limit 表（先 Go 后 Go Plus）+ 一张 Endpoints 表
  *     （模型名 → 模型 ID）。本插件只按 **Go 档**计算，故只取第一张表的限额。
- *   · 汇率主源 open.er-api.com（快、带更新时间），备源 api.frankfurter.app（欧洲央行口径），
- *     两者都失败时由调用方回退内置汇率。
+ *   · 汇率源 open.er-api.com（带更新时间）与 api.frankfurter.app（欧洲央行口径）并发请求，
+ *     取先成功者并取消另一个；两者都失败时由调用方回退内置汇率。
  */
 import { GO_DATA_SNAPSHOT } from "./go-data.js"
 
@@ -19,7 +19,7 @@ export const FX_SOURCES = [
 export { GO_DATA_SNAPSHOT }
 
 // UA 只在这里定义一次，宿主半侧 import 复用（避免版本号两处漂移）
-export const USER_AGENT = "dsh-opencode-go-usage/3.7.0 (+DeepSeek Harness plugin; +https://github.com/verneuil/dsh-opencode-go-usage)"
+export const USER_AGENT = "dsh-opencode-go-usage/3.7.1 (+DeepSeek Harness plugin; +https://github.com/verneuil/dsh-opencode-go-usage)"
 const UA = USER_AGENT
 
 /**
@@ -52,26 +52,44 @@ export async function fetchGoModelsLive(timeoutMs) {
 }
 
 /**
- * 抓取 USD/CNY 汇率（主源 → 备源）。
+ * 抓取 USD/CNY 汇率：两个源并发，取第一个成功且数据合法的结果。
  * @returns {Promise<{usdCny:number, date:string, source:string}>}
  */
 export async function fetchFxLive(timeoutMs) {
-  const errors = []
-  for (const src of FX_SOURCES) {
-    try {
-      const res = await fetch(src.url, {
+  const limit = timeoutMs || 20000
+  const errors = new Array(FX_SOURCES.length).fill("")
+  const controllers = []
+  const tasks = FX_SOURCES.map(function (src, index) {
+    const controller = new AbortController()
+    controllers.push(controller)
+    const timer = setTimeout(function () {
+      try { controller.abort(new Error("请求超时")) } catch (e) { /* 忽略 */ }
+    }, limit)
+    return fetch(src.url, {
         headers: { "user-agent": UA, accept: "application/json" },
-        signal: AbortSignal.timeout(timeoutMs || 20000),
+        signal: controller.signal,
       })
-      if (!res.ok) throw new Error("HTTP " + res.status)
-      const j = await res.json()
-      const rate = j && j.rates && Number(j.rates.CNY)
-      if (!(rate > 0)) throw new Error("响应缺少 CNY 汇率")
-      const date = (j.time_last_update_utc || j.date || "").toString()
-      return { usdCny: rate, date, source: src.name }
-    } catch (e) {
-      errors.push(src.name + "：" + ((e && e.message) || String(e)))
+      .then(async function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status)
+        const j = await res.json()
+        const rate = j && j.rates && Number(j.rates.CNY)
+        if (!(rate > 0)) throw new Error("响应缺少 CNY 汇率")
+        const date = (j.time_last_update_utc || j.date || "").toString()
+        return { usdCny: rate, date, source: src.name }
+      })
+      .catch(function (e) {
+        errors[index] = src.name + "：" + ((e && e.message) || String(e))
+        throw e
+      })
+      .finally(function () { clearTimeout(timer) })
+  })
+  try {
+    const winner = await Promise.any(tasks)
+    for (const controller of controllers) {
+      try { controller.abort() } catch (e) { /* 已结束 */ }
     }
+    return winner
+  } catch (e) {
+    throw new Error(errors.filter(Boolean).join("；") || ((e && e.message) || String(e)))
   }
-  throw new Error(errors.join("；"))
 }

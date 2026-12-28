@@ -1,3 +1,13 @@
+## 3.7.1
+
+### 修复
+- 继续优化数据刷新速度，已定位汇率数据更新拖慢了整体效率，所以改成双源并发请求，拿到数据后取消另一个。
+
+---
+
+### Fixes
+- Further improved data refresh speed: exchange-rate updates were identified as the bottleneck, so both sources are now requested concurrently and the other request is cancelled once data is received.
+
 ## 3.7.0
 
 ### 新功能

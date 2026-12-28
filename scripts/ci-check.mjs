@@ -119,6 +119,10 @@ check('host starts model, FX, usage and balance requests concurrently', () => {
   const d = host.indexOf('const balancePromise =')
   return a >= 0 && b > a && c > b && d > c && host.indexOf('await goPromise') > d
 })
+check('FX sources race concurrently with first-success and abort', () => {
+  const gf = read('go-fetch.js')
+  return gf.includes('new AbortController()') && gf.includes('Promise.any(tasks)') && gf.includes('controller.abort()')
+})
 check('no static import of host packages (sandbox L5 regression guard)', () => !/^import\s[^;]*from\s+['"]@deepseek-ai\//m.test(host))
 check('schemastery resolved lazily in two stages', () => host.includes('createRequire') && host.includes('await import("@deepseek-ai/schemastery")'))
 check('Config degrades to an inline Standard Schema', () => host.includes('looseConfig') && host.includes('"~standard"') && host.includes('realConfig || looseConfig'))
