@@ -32,6 +32,9 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     // border-radius:999px 不是随手写的：胶囊端头是半径 15px 的圆弧，圆心与圆环同心
     // （内缘半径 14px vs 环外缘 12px），所以圆角与圆环弧度平行、整圈间隙均匀 —— 换小圆角反而会啃掉环的净空
     '.ocgu-float{position:fixed;right:24px;bottom:24px;z-index:999;pointer-events:auto;display:inline-flex;align-items:center;gap:0;padding:3px;border-radius:999px;font-size:10.5px;line-height:16px;color:var(--dsw-alias-label-primary);user-select:none;-webkit-user-select:none;touch-action:none;cursor:pointer;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);transition:border-color .2s ease}' +
+    // Windows 桌面端顶部 caption 是 Electron 拖窗区（按几何命中，无视 z-index）。浮窗和绝对定位的悬停浮层
+    // 都要显式标成 no-drag，否则拖进顶部后鼠标事件会被窗口拖动吞掉：悬停不出、点击不响应、也不能再拖。
+    '.ocgu-float,.ocgu-tip{-webkit-app-region:no-drag;app-region:no-drag}' +
     // 悬停提亮不用 --dsw-alias-border-l3（同样不在官方令牌表里），由 border-l2 掺二级文字色派生
     '.ocgu-float:hover{border-color:color-mix(in srgb,var(--dsw-alias-border-l2) 40%,var(--dsw-alias-label-secondary))}' +
     '.ocgu-float[data-dragging="true"]{cursor:grabbing;border-color:var(--dsw-alias-brand-primary)}' +

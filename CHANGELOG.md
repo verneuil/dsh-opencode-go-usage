@@ -1,3 +1,13 @@
+## 3.7.2
+
+### 修复
+- 修复了 Windows 桌面端把浮窗拖至应用窗口顶部边缘后，无法再次拖动、识别鼠标悬停或点击刷新的问题。
+
+---
+
+### Fixes
+- Fixed an issue on Windows Desktop where dragging the floating pill to the top edge of the application window made it impossible to drag it again, detect mouse hover, or click to refresh.
+
 ## 3.7.1
 
 ### 修复
