@@ -123,6 +123,12 @@ check('FX sources race concurrently with first-success and abort', () => {
   const gf = read('go-fetch.js')
   return gf.includes('new AbortController()') && gf.includes('Promise.any(tasks)') && gf.includes('controller.abort()')
 })
+check('host retry ladders advance independently of the other side success', () => host.includes('if (ocg.key && ds.key) missingRetries = 0') && host.includes('let missingRetryNeeded = false') && host.includes('let fetchRetryNeeded = false') && host.includes('if (missingRetryNeeded) scheduleMissingRetry()') && host.includes('if (fetchRetryNeeded) scheduleFetchRetry()') && host.includes('else fetchRetryStep = 0'))
+check('host resets retry ladders on key change and manual refresh', () => {
+  const a = host.indexOf('if (next.apiKey !== prev.apiKey || next.deepseekApiKey !== prev.deepseekApiKey)')
+  const b = host.indexOf('if (next.refreshRequest !== prev.refreshRequest)')
+  return a >= 0 && b > a && /missingRetries = 0\s*\n\s*fetchRetryStep = 0\s*\n\s*refreshAll\(\)/.test(host.slice(a, b)) && /missingRetries = 0\s*\n\s*fetchRetryStep = 0\s*\n\s*refreshAll\(true\)/.test(host.slice(b))
+})
 check('no static import of host packages (sandbox L5 regression guard)', () => !/^import\s[^;]*from\s+['"]@deepseek-ai\//m.test(host))
 check('schemastery resolved lazily in two stages', () => host.includes('createRequire') && host.includes('await import("@deepseek-ai/schemastery")'))
 check('Config degrades to an inline Standard Schema', () => host.includes('looseConfig') && host.includes('"~standard"') && host.includes('realConfig || looseConfig'))
@@ -149,6 +155,8 @@ check('client probes both remote settings service keys', () => client.includes("
 check('client manual refresh timeout is 20 seconds', () => /finish\(false, ERR_TIMEOUT, null\);\s*\}, 20000\)/.test(client) && !client.includes('maxTries'))
 check('client contributes bundle settings panel for its own DSH 0.4 bundle', () => client.includes("slots.inject('plugins.bundle.settings'") && client.includes("subject.kind !== 'bundle'") && client.includes("subject.pkg.name !== '@verneuil/dsh-opencode-go-usage'") && client.includes('embedded: true'))
 check('client excludes floating pill and popover from Electron window drag regions', () => client.includes('.ocgu-float,.ocgu-tip{-webkit-app-region:no-drag;app-region:no-drag}'))
+check('countdown rounds up to whole minutes and clamps window maxima', () => client.includes('var WINDOW_MAX_MINUTES = { rolling: 5 * 60, weekly: 7 * 24 * 60 }') && client.includes('var mins = Math.ceil(ms / 60000)') && client.includes('if (maxMins > 0 && mins > maxMins) mins = maxMins') && client.includes('if (mins < 1) mins = 1') && !client.includes('Math.floor(ms / 60000)'))
+check('countdown call sites pass the window kind', () => client.includes('fmtCountdown(tw.resetsAt, t, w.key)') && client.includes('fmtCountdown(win.resetsAt, t, props.winKey)') && client.includes('winKey: w.key'))
 
 console.log('# ring mapping')
 check('Config declares the three ring fields', () => ['ringOuter', 'ringMiddle', 'ringInner'].every((k) => read('index.js').includes('  ' + k + ': z.string()')))

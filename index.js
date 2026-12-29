@@ -625,6 +625,9 @@ function applyImpl(ctx, config) {
       const ocgNotReady = !ocg.key && !ocg.answered
       const dsNotReady = !ds.key && !ds.answered
       const bothNotReady = ocgNotReady && dsNotReady
+      // 两侧都有 Key 才归零「缺失重试」阶梯。单侧成功不能让另一侧的阶梯被清零：
+      // 否则只缺一把 Key 时会每 3 秒重排一次 refreshAll，refreshTick 无限增长。
+      if (ocg.key && ds.key) missingRetries = 0
 
       // 模型表、汇率、用量、余额四个网络请求互相独立：全部并行启动，总耗时取最慢一项，
       // 不再让模型表 → 汇率 → 用量 → 余额顺序累加。手动刷新走 force（强制重抓），
@@ -674,14 +677,16 @@ function applyImpl(ctx, config) {
       }
 
       const patch = {}
+      // 每轮汇总一次：缺失与拉取失败各自只排一个重试计时器，避免两边各排一次。
+      let missingRetryNeeded = false
+      let fetchRetryNeeded = false
 
       // ── OpenCode Go 用量 ──────────────────────────────────────────────
       if (ocgNotReady) {
         // 这一侧未就绪：本轮不动它的字段
+        missingRetryNeeded = true
       } else if (ocg.key) {
         ocgMisses = 0
-        missingRetries = 0
-        fetchRetryStep = 0
         patch.keyStatus = ocg.status
         patch.keyHint = ocg.hint
         const usage = await usagePromise
@@ -694,7 +699,7 @@ function applyImpl(ctx, config) {
           // 保住最后已知用量：一次抖动不该让进度条从「本月 2%」掉成「--」，
           // 更不该把这个空值写进配置持久化下来。
           patch.usage = lastGoodUsage ? lastGoodUsage.usage : {}
-          scheduleFetchRetry()
+          fetchRetryNeeded = true
         }
       } else {
         ocgMisses++
@@ -712,16 +717,15 @@ function applyImpl(ctx, config) {
           patch.usageError = "未配置 OpenCode Go API Key（可在本插件设置页填写，或写入 DSH 凭据库的 OPENCODE_GO_API_KEY）"
           patch.usage = {}
         }
-        scheduleMissingRetry()
+        missingRetryNeeded = true
       }
 
       // ── DeepSeek 官方余额 ─────────────────────────────────────────────
       if (dsNotReady) {
         // 这一侧未就绪：本轮不动它的字段
+        missingRetryNeeded = true
       } else if (ds.key) {
         dsMisses = 0
-        missingRetries = 0
-        fetchRetryStep = 0
         patch.balanceKeyStatus = ds.status
         patch.balanceKeyHint = ds.hint
         const balance = await balancePromise
@@ -732,7 +736,7 @@ function applyImpl(ctx, config) {
         } else {
           patch.balanceError = describeError(balance.error)
           patch.balance = lastGoodBalance ? lastGoodBalance.balance : {}
-          scheduleFetchRetry()
+          fetchRetryNeeded = true
         }
       } else {
         dsMisses++
@@ -747,8 +751,13 @@ function applyImpl(ctx, config) {
           patch.balanceError = "未配置 DeepSeek API Key（可在本插件设置页填写，或写入 DSH 凭据库的 DEEPSEEK_API_KEY）"
           patch.balance = {}
         }
-        scheduleMissingRetry()
+        missingRetryNeeded = true
       }
+
+      // 重试阶梯是否推进只取决于本轮对应问题是否仍存在，不再被另一侧的成功清零。
+      if (missingRetryNeeded) scheduleMissingRetry()
+      if (fetchRetryNeeded) scheduleFetchRetry()
+      else fetchRetryStep = 0
 
       // 模型表与汇率总有结论（实时值或内置快照），因此本轮一定有内容可写
       Object.assign(patch, auxPatch)
@@ -778,9 +787,18 @@ function applyImpl(ctx, config) {
     const prev = lastCfg
     lastCfg = next
     if (next.refreshMinutes !== prev.refreshMinutes) applyAutoRefresh()
-    if (next.apiKey !== prev.apiKey || next.deepseekApiKey !== prev.deepseekApiKey) refreshAll().catch(function () {})
+    if (next.apiKey !== prev.apiKey || next.deepseekApiKey !== prev.deepseekApiKey) {
+      // Key 变更（填写/清空/切换）后重新给缺失与失败两条重试阶梯一次机会。
+      missingRetries = 0
+      fetchRetryStep = 0
+      refreshAll().catch(function () {})
+    }
     // 手动刷新（客户端递增 refreshRequest）：强制重抓模型表与汇率，不吃 TTL 缓存
-    if (next.refreshRequest !== prev.refreshRequest) refreshAll(true)
+    if (next.refreshRequest !== prev.refreshRequest) {
+      missingRetries = 0
+      fetchRetryStep = 0
+      refreshAll(true)
+    }
   })
 
   ctx.effect(function () {
