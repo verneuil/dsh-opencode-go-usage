@@ -569,15 +569,27 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     if (hours < 24) return t('rel.hour', { n: hours });
     return t('rel.day', { n: Math.floor(hours / 24) });
   }
-  // 重置倒计时：由 resetsAt 现算，不依赖宿主再刷新
-  function fmtCountdown(iso, t) {
+  // 各窗口的理论最长时长（分钟）：滚动窗口的 resetsAt 会随最近一次用量滑动，
+  // 服务端时间与客户端时钟的微小偏差可能让剩余时间略超上限；按窗口长度封顶，
+  // 避免显示成「5 小时 1 分钟」或「7 天 1 小时」。
+  var WINDOW_MAX_MINUTES = { rolling: 5 * 60, weekly: 7 * 24 * 60 };
+  // 重置倒计时：由 resetsAt 现算，不依赖宿主再刷新。
+  // 向上取整到分钟（而不是向下取整）：5 小时滚动窗口的 resetsAt 在窗口刚开始时
+  // 贴着「当前时间 + 5 小时」上下抖动，向下取整会在 5 小时与 4 小时 59 分钟之间
+  // 反复横跳；向上取整后，只要剩余时间超过 4 小时 59 分，就稳定显示「5 小时」，
+  // 整个第一分钟都不会再跳回 4 小时 59 分钟。
+  function fmtCountdown(iso, t, kind) {
     t = t || tZh;
     if (!iso) return '';
     var ts = Date.parse(iso);
     if (!isFinite(ts)) return '';
     var ms = ts - Date.now();
     if (ms <= 0) return t('cd.soon');
-    var mins = Math.floor(ms / 60000);
+    var mins = Math.ceil(ms / 60000);
+    var maxMins = WINDOW_MAX_MINUTES[kind] || 0;
+    if (maxMins > 0 && mins > maxMins) mins = maxMins;
+    // 还剩不足 1 分钟时仍显示「1 分钟」，不显示「0 分钟后重置」。
+    if (mins < 1) mins = 1;
     if (mins < 60) return t('cd.min', { n: mins });
     var hours = Math.floor(mins / 60);
     if (hours < 24) {
@@ -2212,7 +2224,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
           // 窗口名与重置倒计时同一行：名字左对齐、倒计时右对齐（不再占左侧字母列）
           React.createElement('div', { className: 'ocgu-tip-meta' },
             React.createElement('span', { className: 'ocgu-tip-win' }, t('win.' + w.key)),
-            React.createElement('span', { className: 'ocgu-tip-cd' }, fmtCountdown(tw.resetsAt, t) || t('cd.unknown'))));
+            React.createElement('span', { className: 'ocgu-tip-cd' }, fmtCountdown(tw.resetsAt, t, w.key) || t('cd.unknown'))));
       });
       var tipQuotaRows = quotaTipRows(value, t);
       var tipPace = paceOf(usage);
@@ -2525,7 +2537,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       React.createElement('div', { className: 'ocgu-row-top' },
         React.createElement('span', { className: 'ocgu-row-label' }, props.label),
         React.createElement('span', { className: 'ocgu-row-reset' },
-          (fmtCountdown(win.resetsAt, t) || t('cd.unknown')) + (win.status && win.status !== 'ok' ? t('cd.status', { s: win.status }) : '')),
+          (fmtCountdown(win.resetsAt, t, props.winKey) || t('cd.unknown')) + (win.status && win.status !== 'ok' ? t('cd.status', { s: win.status }) : '')),
         React.createElement('span', { key: 'p' + (winHas ? d.value : '-'), className: 'ocgu-row-pct' }, winHas ? d.value + '%' : '--')),
       React.createElement('div', { className: 'ocgu-row-track' },
         React.createElement('div', { className: 'ocgu-row-fill ocgu-fill', 'data-level': winHas ? d.level : 'empty', style: { width: (winHas ? d.value : 0) + '%', '--ocgu-pct': Math.max(1, winHas ? d.value : 1) } })));
@@ -3248,7 +3260,7 @@ function SettingsPage(props) {
     var usagePace = paceOf(usage);
     var winList = WINDOWS.map(function (w) {
       return React.createElement(UsageRow, {
-        key: w.key, label: t('float.groupTitle', { win: winName(w, t), mini: w.mini }), win: windowOf(usage, w.key), mode: mode, t: t
+        key: w.key, label: t('float.groupTitle', { win: winName(w, t), mini: w.mini }), win: windowOf(usage, w.key), winKey: w.key, mode: mode, t: t
       });
     });
 
