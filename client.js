@@ -1,93 +1,64 @@
+// 客户端半侧：只负责渲染与调用宿主服务；API Key 不在这里读取或展示。
 window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (require) => {
   var module = { exports: {} };
   var React = require('react');
 
-  // 配置表单的 ns = 本插件 patch 行的 id（宿主侧 settings.describe() 按 entry id 投影）
+  // 与 cordis.patch.yml 的 entry id 一致；设置读写都通过这个 ns 投影。
   var NS = 'opencode-go-usage';
-  // 读取时按 schema 认出本插件，仅在 id 被改名时兜底（写入仍用实际识别到的 ns）
+  // patch id 被改名时，readNs 会按本插件 schema 特征识别；写回仍使用识别出的 ns。
   var nsRef = NS;
 
-  // 悬浮窗（挂在 shell.overlay：官方「Frame-wide floating layer」，replaceRisk none）。
-  // 视觉：主题实色底 + 1px 细边框，只用 --dsw-alias-* 主题令牌；胶囊本体无阴影无模糊
-  // （只有刷新反馈的边框光芒带外发光，那层不参与布局）。
-  // 形态：常态 = 单行迷你胶囊（DeepSeek 余额 + OCG 三组「标签 + 圆环 + 环心百分比」）；
-  // 点击 / 自动刷新 = 同一套反馈：**边框光芒**（更新中 2px 双彗尾光带流转 → 完成整圈爆闪 → 3 秒淡出），
-  // 浮窗长宽恒定不变。完整明细在设置页。
-
-  // 设置导航图标用的 CSS mask（16×16 单色：量程环 + 中心点）——官方导航图标是单色随主题着色，
-  // 所以这里画成纯黑 mask，可见颜色由 currentColor 给。
+  // 设置导航图标用的单色 mask，实际颜色由 currentColor 决定。
   var NAV_MASK = 'data:image/svg+xml,' + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">' +
     '<path d="M8 2.4a5.6 5.6 0 1 1-3.96 1.64" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round"/>' +
     '<circle cx="8" cy="8" r="1.8" fill="#000"/></svg>');
 
-  // 0.2.2+：设置导航新增官方 settings.section.icon 槽位；注册成功后宿主自己渲染图标，
-  // 我们只标记 DOM（data-ocgu-icon）让 CSS 关掉旧的 ::before 画法。旧宿主不声明该槽位 → 保持 false。
+  // DSH 0.2.2+ 提供 settings.section.icon；注册成功后隐藏自绘图标。
   var navIconViaSlot = false;
 
+  // ---------- 样式 ----------
+  // 颜色优先使用主题令牌；自绘控件对齐宿主尺寸与状态样式。
   var CSS =
-    // 胶囊高度 26px → 30px（行高 16 → 18、上下内边距 4 → 5）：环盒 16 → 20、视觉环 18 → 24，
-    // 两位数百分比在环心不拥挤；长宽恒定，任何状态下都不变。
-    // 四边净空一致：环视觉 24px（环盒 20px，四向各溢出 2px），padding 4px ⇒ 环到边框处处 2px。
-    // border-radius:999px 不是随手写的：胶囊端头是半径 15px 的圆弧，圆心与圆环同心
-    // （内缘半径 14px vs 环外缘 12px），所以圆角与圆环弧度平行、整圈间隙均匀 —— 换小圆角反而会啃掉环的净空
+    // 胶囊与环尺寸固定；浮窗缩放只对整个根元素做 transform，不改变内部几何。
     '.ocgu-float{position:fixed;right:24px;bottom:24px;z-index:999;pointer-events:auto;display:inline-flex;align-items:center;gap:0;padding:3px;border-radius:999px;font-size:10.5px;line-height:16px;color:var(--dsw-alias-label-primary);user-select:none;-webkit-user-select:none;touch-action:none;cursor:pointer;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);transition:border-color .2s ease}' +
-    // Windows 桌面端顶部 caption 是 Electron 拖窗区（按几何命中，无视 z-index）。浮窗和绝对定位的悬停浮层
-    // 都要显式标成 no-drag，否则拖进顶部后鼠标事件会被窗口拖动吞掉：悬停不出、点击不响应、也不能再拖。
+    // Windows Electron 的顶部 caption 按几何区域拦截鼠标（不看 z-index）；浮窗与悬停浮层都要显式 no-drag。
     '.ocgu-float,.ocgu-tip{-webkit-app-region:no-drag;app-region:no-drag}' +
-    // 悬停提亮不用 --dsw-alias-border-l3（同样不在官方令牌表里），由 border-l2 掺二级文字色派生
     '.ocgu-float:hover{border-color:color-mix(in srgb,var(--dsw-alias-border-l2) 40%,var(--dsw-alias-label-secondary))}' +
     '.ocgu-float[data-dragging="true"]{cursor:grabbing;border-color:var(--dsw-alias-brand-primary)}' +
     '.ocgu-float[data-warn="true"]{border-color:var(--dsw-alias-state-warn-primary)}' +
-    // ---------- 更新反馈：细光轨已移除 ----------
-    // 早先是「SVG 描边光带沿胶囊周长跑」的跑马灯（含彗尾分层、封环、冻结相位等一整套几何与动画）。
-    // 但胶囊是「圆角 + 1px 边框」，描边路径与真实边框在圆角处必然有偏差，很难处处对齐；
-    // 现改为直接闪边框本身（见下方 .ocgu-float[data-state] 的动画），路径即边框，零对齐问题。
     '.ocgu-glow{--ocgu-glow:var(--dsw-alias-state-success-primary);position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background-color:transparent;transition:opacity .38s ease}' +
-    // 结果相位：内壁极轻染色（边框本身的闪烁由 .ocgu-float[data-state] 的动画负责）
     '.ocgu-glow[data-phase="ok"]{opacity:1;background-color:color-mix(in srgb,var(--ocgu-glow) 6%,transparent)}' +
     '.ocgu-glow[data-phase="error"]{--ocgu-glow:var(--dsw-alias-state-error-primary);opacity:1;background-color:color-mix(in srgb,var(--ocgu-glow) 6%,transparent)}' +
-    // ---------- 更新反馈：直接闪浮窗自己的边框 ----------
-    // 早先的「跑马灯光点」是沿 SVG 描边路径跑的光带，但胶囊是「圆角 + 1px 边框」，
-    // 描边路径与真实边框很难处处对齐（圆角处的偏差尤其明显）。改成直接闪边框：路径就是边框本身，零对齐问题。
+    // 刷新反馈直接闪边框本身，避免描边路径在圆角处与真实边框错位。
     '.ocgu-float[data-state="loading"]{animation:ocgu-blink 1s ease-in-out infinite}' +
     '.ocgu-float[data-state="ok"]{animation:ocgu-flash-ok 2.8s ease-out 1}' +
     '.ocgu-float[data-state="error"]{animation:ocgu-flash-err .5s ease-out 3}' +
     '@keyframes ocgu-blink{0%,100%{border-color:var(--dsw-alias-border-l2)}50%{border-color:var(--dsw-alias-state-success-primary)}}' +
     '@keyframes ocgu-flash-ok{0%{border-color:var(--dsw-alias-state-success-primary)}65%{border-color:var(--dsw-alias-state-success-primary)}100%{border-color:var(--dsw-alias-border-l2)}}' +
     '@keyframes ocgu-flash-err{0%,100%{border-color:var(--dsw-alias-border-l2)}50%{border-color:var(--dsw-alias-state-error-primary)}}' +
-    // 切换动效：形态切换（极简 ↔ 常规、余额显隐）时内容淡入并轻微放大；数字变化时淡入，避免生硬跳变
     '@keyframes ocgu-swap{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:scale(1)}}' +
     '@keyframes ocgu-num{from{opacity:.2;transform:translate(-50%,-50%) scale(.78)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}' +
     '@keyframes ocgu-fade{from{opacity:.25}to{opacity:1}}' +
-    // 系统开了「减少动态效果」：不闪，直接给出静态结果色
     '@media (prefers-reduced-motion:reduce){.ocgu-float[data-state="loading"]{animation:none;border-color:var(--dsw-alias-state-success-primary)}.ocgu-float[data-state="ok"]{animation:none;border-color:var(--dsw-alias-state-success-primary)}.ocgu-float[data-state="error"]{animation:none;border-color:var(--dsw-alias-state-error-primary)}}' +
-    // 余额：跟胶囊行高对齐（11px / 18px），不参与顶高
     '.ocgu-bal{font-size:10.5px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.2px;white-space:nowrap;margin-right:3px;animation:ocgu-swap .3s cubic-bezier(.22,.9,.28,1)}' +
-    // 余额只在「余额自己」出错时才转黄：用量侧的失败不该把健康的余额也染黄（两路互相独立）
     '.ocgu-bal[data-balwarn="true"]{color:var(--dsw-alias-state-warn-primary)}' +
     '.ocgu-sep{flex:none;width:1px;height:13px;background:var(--dsw-alias-border-l2);margin-right:3px}' +
-    // 悬停临时浮层：余额 + 三条进度（窗口名与重置倒计时同一行、左名右时）；百分比做成贴在进度位置的圆形数字钮
+    // 悬停浮层默认与浮窗左对齐；贴近视口右侧/底部时由组件翻转 data-align / data-pos。
     '.ocgu-tip{position:absolute;left:0;z-index:6;pointer-events:auto;display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:14px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);font-size:11.5px;line-height:1.3;white-space:nowrap;width:232px;animation:ocgu-tip-in .12s ease-out}' +
     '.ocgu-tip[data-pos="down"]{top:calc(100% + 8px)}' +
     '.ocgu-tip[data-pos="up"]{bottom:calc(100% + 8px)}' +
-    // 水平方向：默认与浮窗左对齐、向右展开；浮窗靠近窗口右缘时改为右对齐、向左展开，
-    // 否则 232px 宽的浮层会被视口右缘裁掉（与悬停时的 setTipRight 判定对应）。
     '.ocgu-tip[data-align="right"]{left:auto;right:0}' +
     '@keyframes ocgu-tip-in{from{opacity:0}to{opacity:1}}' +
     '.ocgu-tip[data-state="loading"]{animation:ocgu-tip-in .12s ease-out,ocgu-blink 1s ease-in-out infinite}' +
     '.ocgu-tip[data-state="ok"]{animation:ocgu-tip-in .12s ease-out,ocgu-flash-ok 2.8s ease-out 1}' +
     '.ocgu-tip[data-state="error"]{animation:ocgu-tip-in .12s ease-out,ocgu-flash-err .5s ease-out 3}' +
-    // 仅浮层：余额行与「OCG配额剩余」行同款（12px，整行常规字重，金额单独加粗）
-    // 标签在左、金额在右（金额右端与下方重置时间、进度条右端严格对齐）
     '.ocgu-tip-bal{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}' +
     '.ocgu-tip-lb{font-weight:400}' +
     '.ocgu-tip-amt{font-weight:600}' +
-    // 下拉多选（悬停浮层余额数据）：details + summary，原生无状态，点面板外再点一次收起
     '.ocgu-dd{position:relative;display:inline-block;min-width:158px}' +
     '.ocgu-dd>summary{list-style:none;cursor:pointer;box-sizing:border-box;height:26px;line-height:24px;padding:0 24px 0 8px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.ocgu-dd>summary::-webkit-details-marker{display:none}' +
-    // 摘要可能有多段（DS余额 + OCG配额剩余 + 用量预估走势）：限宽省略，避免把右侧控件撑太宽
     '.ocgu-dd>summary{max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.ocgu-dd>summary::after{content:"";position:absolute;right:9px;top:10px;width:6px;height:6px;border-right:1.5px solid var(--dsw-alias-label-tertiary);border-bottom:1.5px solid var(--dsw-alias-label-tertiary);transform:rotate(45deg)}' +
     '.ocgu-dd[open]>summary{border-color:var(--dsw-alias-state-business-primary)}' +
@@ -95,63 +66,42 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     '.ocgu-dd-item{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;font-size:12px;color:var(--dsw-alias-label-primary);cursor:pointer;white-space:nowrap}' +
     '.ocgu-dd-item:hover{background:var(--dsw-alias-interactive-bg-hover)}' +
     '.ocgu-dd-item[data-disabled="1"]{opacity:.45;cursor:not-allowed}' +
-    // 配额四行：标题用深色（primary），其余三行用浅色（secondary）；设置页那版字号更大
     '.ocgu-quota{display:flex;flex-direction:column;gap:1px;font-size:10.5px;font-weight:600;line-height:1.45;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}' +
     '.ocgu-quota-h{color:var(--dsw-alias-label-primary)}' +
     '.ocgu-quota-sub{font-weight:400}' +
-    // 配额剩余标题下方的多模型明细：左名称、右剩余金额；行间用极淡短线分隔
     '.ocgu-quota-line{position:relative;display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:10.5px;font-weight:400;line-height:1.45;font-variant-numeric:tabular-nums}' +
     '.ocgu-quota-line+.ocgu-quota-line{padding-top:4px}' +
     '.ocgu-quota .ocgu-quota-h+.ocgu-quota-line{margin-top:3px}' +
     '.ocgu-quota-line+.ocgu-quota-line::before{content:"";position:absolute;left:2px;right:2px;top:1px;height:1px;background:color-mix(in srgb,var(--dsw-alias-border-l2) 60%,transparent);pointer-events:none}' +
     '.ocgu-quota-name{color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.ocgu-quota-val{color:var(--dsw-alias-label-primary);font-weight:600;white-space:nowrap}' +
-    // 设置页配额块：标题用字段标题样式（照搬），下面两行用小字样式并居中（由渲染层加 textAlign）
     '.ocgu-qset{display:flex;flex-direction:column;gap:5px;margin-top:10px}' +
-    // 多模型配额：四列按各列最长内容 + 2 个字符间距对齐，整块仍居左（不用表格、不拉满整行）
     '.ocgu-qset-grid{display:grid;grid-template-columns:repeat(4,max-content);column-gap:2ch;row-gap:3px;align-items:baseline;justify-content:start;max-width:100%;overflow-x:auto;font-size:11.5px;line-height:1.45;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}' +
     '.ocgu-qset-row{display:contents}' +
     '.ocgu-qset-cell{white-space:nowrap}' +
     '.ocgu-qset-lb{color:var(--dsw-alias-label-tertiary)}' +
-    // 行间短线：只在内容宽度内、左右各留 4px，不拉到卡片边缘
     '.ocgu-qset-sep{grid-column:1/-1;height:1px;margin:0 4px;background:color-mix(in srgb,var(--dsw-alias-border-l2) 60%,transparent);pointer-events:none}' +
-    // 抓取失败点名报错：单行出品，浮层底部与设置页共用
     '.ocgu-errline{display:flex;align-items:baseline;gap:6px;font-size:9.5px;line-height:1.45;color:var(--dsw-alias-state-error-primary)}' +
     '.ocgu-errline svg{flex:none;transform:translateY(1px)}' +
-    // 说明：金额显示计价币种 / 浮窗左侧余额数据 两个控件现在直接用标准 .ocgu-seg，
-    // 与用量卡片里的「已使用 / 剩余」严格同高（同一套 padding 与字号）。
-    // 配额参考模型下拉框
     '.ocgu-select{box-sizing:border-box;height:26px;padding:0 6px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:inherit;font-size:12px;cursor:pointer;max-width:260px}' +
     '.ocgu-select:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}' +
-    // 余额与下方用量之间的区隔：通栏细线（负边距抵消浮层左右内边距）+ 用量小标题
     '.ocgu-tip-sep{height:1px;margin:0 -14px;background:var(--dsw-alias-border-l2)}' +
     '.ocgu-tip-row{display:flex;flex-direction:column;gap:4px}' +
-    // 窗口名与重置时间同一行：名字左对齐、倒计时右对齐；不再占左侧字母列，进度条得以整幅拉长
     '.ocgu-tip-meta{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:10px}' +
     '.ocgu-tip-win{color:var(--dsw-alias-label-secondary)}' +
-    // 进度条：240×10，宽度即浮层内容宽（左右留白＝浮层内边距，与边框等距）；数字钮绝对定位不被裁掉
-    // 进度条不再定宽：随浮层（= 上半部分最长那行文本 + 左右等宽内边距）自适应；
-    // 窗口名与倒计时在同一行 100% 宽里左右对齐，于是与进度条两端严格齐平。
     '.ocgu-tip-line{position:relative;display:flex;align-items:center;width:100%;height:18px}' +
     '.ocgu-tip-track{position:relative;flex:none;width:100%;height:12px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 22%,transparent);overflow:hidden}' +
     '.ocgu-tip-fill{position:absolute;left:0;top:0;bottom:0;overflow:hidden;border-radius:999px;background:var(--ocgu-c-bar,var(--dsw-alias-state-success-primary));transition:width .45s cubic-bezier(.22,.9,.28,1)}' +
     '.ocgu-tip-fill[data-level="warn"]{background:var(--ocgu-c-bar-warn,var(--dsw-alias-state-warn-primary))}' +
     '.ocgu-tip-fill[data-level="danger"]{background:var(--ocgu-c-bar-danger,var(--dsw-alias-state-error-primary))}' +
     '.ocgu-tip-fill[data-level="empty"]{background:var(--dsw-alias-label-tertiary)}' +
-    // 流动高光：一点点动效（系统开了「减少动态效果」时自动关闭）
-    // 光带宽度按「整条轨道」算（--ocgu-pct 是本条百分比），故三条扫过的距离与速度一致；
-    // 早先用 inset:0 时宽度=已填充部分，7% 的短条只扫一小段，看起来像卡住。
-    // 光带宽度按「整条轨道」算（--ocgu-pct 是本条百分比），故三条扫过的距离与速度一致；
-    // 早先用 inset:0 时宽度=已填充部分，7% 的短条只扫一小段，看起来像卡住。
+    // 光带按整条轨道计算宽度，短进度条的扫描速度才与长条一致。
     '.ocgu-tip-fill::after{content:"";position:absolute;top:0;bottom:0;left:0;width:calc(100% * 100 / var(--ocgu-pct,100));background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--dsw-alias-label-primary-foreground) 40%,transparent),transparent);transform:translateX(-100%);animation:ocgu-shine 2.8s ease-in-out infinite}' +
     '@keyframes ocgu-shine{0%{transform:translateX(-100%)}55%,100%{transform:translateX(220%)}}' +
-    // 圆形数字钮：贴住进度当前位置；轻薄质感 —— 半透明底 + 细描边 + 极轻投影，
-    // 数字用主题前景色（浅色主题即黑色，深色主题自动变浅），不再随危险等级变色（等级由进度条本身表达）
     '.ocgu-tip-knob{position:absolute;top:50%;transform:translate(-50%,-50%);display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:999px;font-size:8.5px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.2px;color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 86%,transparent);border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 72%,transparent);box-shadow:0 .5px 1.5px color-mix(in srgb,var(--dsw-alias-label-primary) 9%,transparent);transition:left .45s cubic-bezier(.22,.9,.28,1);animation:ocgu-knob 3.6s ease-in-out infinite}' +
     '@keyframes ocgu-knob{0%,100%{box-shadow:0 .5px 1.5px color-mix(in srgb,var(--dsw-alias-label-primary) 9%,transparent)}50%{box-shadow:0 1px 3px color-mix(in srgb,var(--dsw-alias-label-primary) 15%,transparent)}}' +
     '.ocgu-tip-cd{font-size:10px;color:var(--dsw-alias-label-tertiary)}' +
     '@media (prefers-reduced-motion:reduce){.ocgu-tip-fill::after,.ocgu-tip-knob{animation:none}.ocgu-tip[data-state="loading"],.ocgu-tip[data-state="ok"]{animation:none;border-color:var(--dsw-alias-state-success-primary)}.ocgu-tip[data-state="error"]{animation:none;border-color:var(--dsw-alias-state-error-primary)}}' +
-    // 极简模式：三环嵌套（外 M / 中 W / 内 R），只比常规三环略大；余额取整后显示在环旁
     '.ocgu-nest{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;animation:ocgu-swap .3s cubic-bezier(.22,.9,.28,1)}' +
     '.ocgu-nest svg{position:absolute;inset:0;width:26px;height:26px;overflow:visible}' +
     '.ocgu-nest-track{fill:none;stroke-width:2.6;stroke:color-mix(in srgb,var(--ocgu-ring,var(--dsw-alias-label-tertiary)) 32%,transparent);transition:stroke .2s ease}' +
@@ -175,7 +125,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     '.ocgu-rmap-row{display:contents;font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}' +
     '.ocgu-rmap-dot{width:7px;height:7px;border-radius:50%;display:block;justify-self:center}' +
     '.ocgu-rmap-row em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary);text-align:right}' +
-    // 浮窗大小拖动条
     '.ocgu-scale{display:flex;align-items:flex-start;gap:14px;flex:1 1 auto;min-width:220px;max-width:460px}' +
     '.ocgu-scale-track{position:relative;flex:1 1 auto;min-width:180px;padding:0 0 15px}' +
     '.ocgu-scale-input{width:100%;margin:0;height:16px;background:transparent;cursor:pointer;-webkit-appearance:none;appearance:none}' +
@@ -186,58 +135,42 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     '.ocgu-scale-tick[data-on="1"]{color:var(--dsw-alias-label-primary)}' +
     '.ocgu-scale-tick::before{content:"";position:absolute;left:50%;top:-5px;width:1px;height:3px;background:currentColor;opacity:.5;transform:translateX(-50%)}' +
     '.ocgu-scale-val{flex:none;min-width:44px;text-align:right;font-size:12px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}' +
-    // 设置导航图标（两代宿主，同一字形）：
-    // · 0.2.1 及更早：官方 settings.section 契约只投影 id/order/label，第三方分区一律戴默认齿轮，
-    //   且齿轮是行内直接子 <svg> → 隐藏它，用 ::before + mask 画自己的「缺口环 + 中心点」。
-    // · 0.2.2 起：宿主新增 settings.section.icon 槽位，默认图标被包进 <span class="…navIcon">；
-    //   注册官方图标后宿主用我们的 svg 替换默认齿轮 → 此时只留宿主那份，不能再画 ::before（否则双图标）。
-    '[data-ocgu-nav] > svg{display:none}' + // 旧宿主：默认齿轮是直接子 svg
-    '[data-ocgu-nav]:not([data-ocgu-icon]) > span:first-child > svg{display:none}' + // 新宿主但图标槽位不可用：兜底隐藏包裹层里的默认齿轮
-    '[data-ocgu-nav][data-ocgu-icon]::before{display:none}' + // 已注册官方图标：关掉旧的 mask 画法
+    // 导航图标兼容：有官方 icon 槽位时隐藏默认齿轮与自绘 mask；旧宿主保留 mask。
+    '[data-ocgu-nav] > svg{display:none}' +
+    '[data-ocgu-nav]:not([data-ocgu-icon]) > span:first-child > svg{display:none}' +
+    '[data-ocgu-nav][data-ocgu-icon]::before{display:none}' +
     '[data-ocgu-nav]::before{content:"";flex:none;width:16px;height:16px;background-color:currentColor;-webkit-mask-image:url("' + NAV_MASK + '");mask-image:url("' + NAV_MASK + '");-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;-webkit-mask-size:16px 16px;mask-size:16px 16px}' +
-    // OCG 三组迷你圆环：环盒 20px（视觉环 24px，上下各溢出 2px，落在 5px 内边距里）、环心数字 9.5px ——
-    // 两位数百分比在环心也不拥挤；环外不再单列 R/W/M 标签（省掉三个字母位，浮窗更短）。
-    // 完整口径仍在 aria-label / title / 设置页。
     '.ocgu-mini-group{display:inline-flex;align-items:center;margin-right:3px;animation:ocgu-swap .3s cubic-bezier(.22,.9,.28,1)}' +
     '.ocgu-mini-group:last-child{margin-right:0}' +
     '.ocgu-mini-ring{position:relative;flex:none;display:inline-flex;width:18px;height:18px}' +
     '.ocgu-mini-ring svg{position:absolute;left:50%;top:50%;width:21px;height:21px;transform:translate(-50%,-50%);overflow:visible}' +
     '.ocgu-mini-ring-track{fill:none;stroke:color-mix(in srgb,var(--ocgu-ring) 32%,transparent);stroke-width:3.2;transition:stroke .2s ease}' +
     '.ocgu-mini-ring-arc{fill:none;stroke:var(--ocgu-ring);stroke-width:3.2;stroke-linecap:round;transition:stroke-dashoffset .35s cubic-bezier(.22,.9,.28,1),stroke .2s ease}' +
-    // 环心数字：绝对定位不参与行高；tabular-nums 让数值变化时不抖；颜色跟环同色（一眼成套）。
-    // 9.5px/-.3px 是环内径(≈17.8px)的上限，两位数百分比正好放得下
+    // 环心数字绝对定位，tabular-nums 防止数值变化时宽度抖动。
     '.ocgu-mini-ring-val{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:8.5px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.3px;white-space:nowrap;color:var(--ocgu-ring);animation:ocgu-num .28s ease}' +
-    // 用量分级配色（红绿灯，一色两用）：剩余 >20% 绿、<=20% 琥珀、<=5% 红。
-    // 剩余弧 = 该色满不透明；底盘（已消耗部分）= 同色 32% 透明。
     '.ocgu-mini-ring[data-level="ok"]{--ocgu-ring:var(--ocgu-c-ring,var(--dsw-alias-state-success-primary))}' +
     '.ocgu-mini-ring[data-level="warn"]{--ocgu-ring:var(--ocgu-c-ring-warn,var(--dsw-alias-state-warn-primary))}' +
     '.ocgu-mini-ring[data-level="danger"]{--ocgu-ring:var(--ocgu-c-ring-danger,var(--dsw-alias-state-error-primary))}' +
     '.ocgu-mini-ring[data-level="empty"]{--ocgu-ring:color-mix(in srgb,var(--dsw-alias-label-secondary) 78%,transparent)}' +
-    // 设置页的横向进度条继续用 .ocgu-fill（同一套分级配色）
     '.ocgu-fill[data-level="ok"]{background:var(--ocgu-c-bar,var(--dsw-alias-state-success-primary))}' +
     '.ocgu-fill[data-level="warn"]{background:var(--ocgu-c-bar-warn,var(--dsw-alias-state-warn-primary))}' +
     '.ocgu-fill[data-level="danger"]{background:var(--ocgu-c-bar-danger,var(--dsw-alias-state-error-primary))}' +
-    // ---------- 配色（3.5.0）----------
-    // 选择器：一排圆点（正常 / 警告 / 危险），点圆点直接打开浏览器原生取色面板，改色即时生效；
-    // 预览区三种形态共用同一组 CSS 变量（--ocgu-c-ring* / --ocgu-c-bar*），改色即时可见。
     '.ocgu-color-dots{display:flex;align-items:flex-start;gap:18px}' +
     '.ocgu-color-dotitem{display:flex;flex-direction:column;align-items:center;gap:6px}' +
     '.ocgu-color-chip{box-sizing:border-box;position:relative;display:inline-flex;width:24px;height:24px;flex:none;border-radius:50%;corner-shape:round;border:1px solid var(--dsw-alias-border-l2);cursor:pointer;overflow:hidden}' +
     '.ocgu-color-chip:focus-within{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}' +
-    // 原生取色器铺满整个圆点且完全透明：点圆点就等于点它，弹出浏览器自带的取色面板
+    // 透明原生取色器铺满色点，点击色点即打开系统取色器。
     '.ocgu-color-native{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;opacity:0;cursor:pointer}' +
     '.ocgu-color-cap{font-size:11px;line-height:14px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}' +
     '.ocgu-color-cap[data-on="1"]{color:var(--dsw-alias-label-secondary)}' +
+    // 配色预览使用固定演示数据，四种形态同时展示正常 / 警告 / 危险三档。
     '.ocgu-cprev{display:flex;align-items:flex-start;gap:26px;flex-wrap:wrap}' +
     '.ocgu-cprev-item{display:flex;flex-direction:column;align-items:center;gap:7px}' +
-    // 等高容器：三种形态的图形在 64px 内垂直居中，于是三张图的水平中线严格一致
     '.ocgu-cprev-figure{display:flex;align-items:center;justify-content:center;height:64px}' +
     '.ocgu-cprev-inline{display:flex;align-items:center;gap:7px;height:30px}' +
     '.ocgu-cprev-cap{font-size:11px;color:var(--dsw-alias-label-tertiary)}' +
     '.ocgu-cprev-card{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1)}' +
-    // 条状进度条缩短到 120px：这一行还要放得下走势图预览（四图并排不拥挤）
     '.ocgu-cprev-bars{display:flex;flex-direction:column;gap:6px;width:120px}' +
-    // 走势图预览：实际段跟随条状正常色、预计段固定橙，与真实图表同源
     '.ocgu-cprev-pace{position:relative;width:124px;height:54px}' +
     '.ocgu-cprev-pace>svg{position:absolute;left:0;right:0;top:0;bottom:0;width:100%;height:100%;display:block;overflow:visible}' +
     '.ocgu-cprev-pace-line{fill:none;stroke-width:1.6;vector-effect:non-scaling-stroke}' +
@@ -256,71 +189,53 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     '.ocgu-cprev-ring-track[data-level="warn"]{--ocgu-cprev:var(--ocgu-c-ring-warn,var(--dsw-alias-state-warn-primary))}' +
     '.ocgu-cprev-ring-track[data-level="danger"]{--ocgu-cprev:var(--ocgu-c-ring-danger,var(--dsw-alias-state-error-primary))}' +
     '.ocgu-cprev-num{font-size:8px;font-weight:600;fill:var(--ocgu-c-ring,var(--dsw-alias-state-success-primary))}' +
-    // 预览里三档颜色与实际一致：正常 / 警告 / 危险
     '.ocgu-cprev-fill[data-level="warn"]{background:var(--ocgu-c-bar-warn,var(--dsw-alias-state-warn-primary))}' +
     '.ocgu-cprev-fill[data-level="danger"]{background:var(--ocgu-c-bar-danger,var(--dsw-alias-state-error-primary))}' +
     '.ocgu-cprev-ring[data-level="warn"]{stroke:var(--ocgu-c-ring-warn,var(--dsw-alias-state-warn-primary))}' +
     '.ocgu-cprev-ring[data-level="danger"]{stroke:var(--ocgu-c-ring-danger,var(--dsw-alias-state-error-primary))}' +
     '.ocgu-cprev-num[data-level="warn"]{fill:var(--ocgu-c-ring-warn,var(--dsw-alias-state-warn-primary))}' +
     '.ocgu-cprev-num[data-level="danger"]{fill:var(--ocgu-c-ring-danger,var(--dsw-alias-state-error-primary))}' +
-    // ---------- 本期订阅预计用量走势（3.6.0）----------
-    // 结构：标题 / 绘图区（SVG 折线 + 100% 虚线 + 今天竖线 + 两个圆点）/ 日期轴；
-    // 左侧留 30px 给 0% / 100% 刻度，横轴全部用百分比定位，设置页与悬停浮层共用同一套样式。
+    // ---------- 预计用量走势图样式 ----------
+    // 横轴按百分比定位；纵轴固定 0~100%，100% 虚线与今天竖线是基准。
     '.ocgu-pace{display:flex;flex-direction:column;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l1)}' +
-    // 浮层里的走势图是独立模块：与上方进度条用统一的 .ocgu-tip-sep 分隔，自身不再画顶边
     '.ocgu-pace[data-compact="1"]{gap:10px;margin-top:0;padding-top:0;border-top:0}' +
     '.ocgu-pace-head{display:flex;align-items:baseline;gap:0;flex-wrap:wrap}' +
     '.ocgu-pace-title{font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary)}' +
     '.ocgu-pace-renews{font-size:11px;line-height:16px;margin-left:4px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}' +
-    // 浮层里与上方两行余额完全同字号/同颜色/同字重（12px / label-primary / 400）
     '.ocgu-pace[data-compact="1"] .ocgu-pace-title{font-size:12px;line-height:16px;font-weight:400;color:var(--dsw-alias-label-primary)}' +
     '.ocgu-pace[data-compact="1"] .ocgu-pace-renews{font-size:12px;line-height:16px;font-weight:400}' +
     '.ocgu-pace-plot{position:relative;margin-left:30px}' +
     '.ocgu-pace[data-compact="1"] .ocgu-pace-plot{margin-left:24px}' +
-    // 裁剪到绘图区内：折线/面积的半宽描边不会越过外框，边框永远压在走势图之上
     '.ocgu-pace-svg{position:absolute;left:0;right:0;top:0;bottom:0;width:100%;height:100%;display:block;overflow:hidden}' +
     '.ocgu-pace-line{fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}' +
-    // 实际段跟随用户配色（正常档 = 条状进度色），预计段固定橙色（暂不开放自定义，与官方一致）
-    // 两段同色（= 条状进度 / 走势图配色），预计段用虚线区分；
-    // pathLength=100 让虚线密度按百分比走，不会随容器宽度忽长忽短。
     '.ocgu-pace-line[data-kind="actual"]{stroke:var(--ocgu-c-bar,var(--dsw-alias-state-success-primary))}' +
     '.ocgu-pace-line[data-kind="forecast"]{stroke:var(--ocgu-c-bar,var(--dsw-alias-state-success-primary))}' +
-    // 虚线端头改平头：圆头会把 1.6px 的线加长 1.6px，gap 小于 stroke 宽度时虚线会糊成实线
     '.ocgu-pace-line[data-kind="forecast"]{stroke-linecap:butt}' +
     '.ocgu-pace-area[data-kind="actual"]{fill:color-mix(in srgb,var(--ocgu-c-bar,var(--dsw-alias-state-success-primary)) 12%,transparent)}' +
     '.ocgu-pace-area[data-kind="forecast"]{fill:color-mix(in srgb,var(--ocgu-c-bar,var(--dsw-alias-state-success-primary)) 12%,transparent)}' +
     '.ocgu-pace-limit{position:absolute;left:0;right:0;border-top:1px dashed color-mix(in srgb,var(--dsw-alias-label-tertiary) 55%,transparent);z-index:2}' +
-    // 横坐标实线：把斜线起点与浅色面积「兜住」，否则小图里视觉上会显得整张图是歪的
-    // 横坐标实线：把斜线起点与浅色面积「兜住」，否则小图里视觉上会显得整张图是歪的。
-    // 注意不要用 border-l2（只有 ~9% 黑，白底几乎看不见）；用 tertiary 文字色混 55%，
-    // 深浅主题下都是清晰但不过分抢眼的一条基准线。
     '.ocgu-pace-xaxis{position:absolute;left:0;right:0;height:0;border-top:1px solid color-mix(in srgb,var(--dsw-alias-label-tertiary) 55%,transparent);z-index:2}' +
-    // 左右两条竖实线：与底边同色，把图表区域闭合起来
     '.ocgu-pace-vaxis{position:absolute;top:0;bottom:0;width:0;border-left:1px solid color-mix(in srgb,var(--dsw-alias-label-tertiary) 55%,transparent);z-index:2}' +
     '.ocgu-pace-today{position:absolute;top:0;bottom:0;border-left:1px dashed color-mix(in srgb,var(--dsw-alias-label-tertiary) 45%,transparent)}' +
     '.ocgu-pace-tick{position:absolute;left:-30px;width:26px;text-align:right;font-size:9px;line-height:10px;color:var(--dsw-alias-label-tertiary);transform:translateY(-50%);font-variant-numeric:tabular-nums}' +
     '.ocgu-pace[data-compact="1"] .ocgu-pace-tick{left:-24px;width:21px}' +
     '.ocgu-pace-dot{position:absolute;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:var(--ocgu-c-bar,var(--dsw-alias-state-success-primary));box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-2)}' +
     '.ocgu-pace-fc{position:absolute;right:0;font-size:11px;line-height:12px;font-weight:600;color:var(--ocgu-c-bar,var(--dsw-alias-state-success-primary));transform:translateY(-100%);font-variant-numeric:tabular-nums;white-space:nowrap}' +
-    // 超额时标签从「百分比」变成「耗尽日期」，字号略小
     '.ocgu-pace-fc[data-kind="date"]{font-size:10px;font-weight:500}' +
     '.ocgu-pace[data-compact="1"] .ocgu-pace-fc{font-size:10px}' +
     '.ocgu-pace-axis{position:relative;height:13px;margin-left:30px;font-size:9.5px;line-height:13px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}' +
     '.ocgu-pace[data-compact="1"] .ocgu-pace-axis{margin-left:24px;font-size:9px}' +
     '.ocgu-pace-date{position:absolute;top:0;white-space:nowrap}' +
-    // 预留区：正常时百分比放在图表右侧一列，超额时耗尽日期放在图表上方一行，避免压住图线或跑出外框
     '.ocgu-pace-body{display:flex;align-items:flex-start}' +
     '.ocgu-pace-body>.ocgu-pace-plot{flex:1;min-width:0}' +
     '.ocgu-pace-side{position:relative;flex:none;width:38px;align-self:flex-start}' +
     '.ocgu-pace-sideval{position:absolute;left:auto;right:6px;font-size:11px;line-height:12px;font-weight:600;color:var(--ocgu-c-bar,var(--dsw-alias-state-success-primary));font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;transform:translateY(-50%)}' +
-    // 紧凑版（悬停浮层）：同样的预留行/列，只是字号与间距缩小
     '.ocgu-pace[data-compact="1"] .ocgu-pace-sideval{font-size:10px;line-height:11px}' +
     '.ocgu-pace[data-compact="1"] .ocgu-pace-toprow{height:13px;margin:0 0 1px 24px}' +
     '.ocgu-pace[data-compact="1"] .ocgu-pace-topdate{font-size:9.5px;line-height:13px}' +
     '.ocgu-pace[data-side="1"] .ocgu-pace-axis{margin-right:38px}' +
     '.ocgu-pace-toprow{position:relative;height:15px;margin:0 0 2px 30px}' +
     '.ocgu-pace-topdate{position:absolute;top:0;font-size:10.5px;line-height:15px;font-weight:600;color:var(--ocgu-c-bar,var(--dsw-alias-state-success-primary));white-space:nowrap;transform:translateX(-100%)}' +
-    // 悬停：竖向参考线 + 折线上的黄点 + 按天预估浮窗（只挂在设置页版本上，浮窗里的紧凑版不启用）
     '.ocgu-pace-plot[data-interactive="1"]{cursor:crosshair}' +
     '.ocgu-pace-hoverline{position:absolute;top:0;bottom:0;border-left:1px dashed color-mix(in srgb,var(--dsw-alias-label-tertiary) 55%,transparent);pointer-events:none}' +
     '.ocgu-pace-hoverdot{position:absolute;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:var(--ocgu-c-bar,var(--dsw-alias-state-success-primary));box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-2);pointer-events:none}' +
@@ -330,29 +245,18 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     '.ocgu-pace-tip-ico{width:3px;height:11px;border-radius:2px;background:var(--ocgu-c-bar,var(--dsw-alias-state-success-primary));flex:none}' +
     '.ocgu-pace-tip-lb{flex:1}' +
     '.ocgu-pace-tip-val{font-weight:600;font-variant-numeric:tabular-nums}' +
-    // ---------- 设置页：用量行 ----------
     '.ocgu-row{display:flex;flex-direction:column;gap:6px}' +
     '.ocgu-row-top{display:flex;align-items:baseline;gap:10px}' +
     '.ocgu-row-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}' +
-    // 百分比定宽右对齐 + tabular-nums：三行的数字成列
     '.ocgu-row-pct{flex:none;min-width:38px;text-align:right;font-size:13px;line-height:18px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary);animation:ocgu-fade .26s ease}' +
-    // 进度槽 6 → 8px：槽底比纯 border-l1 更有「槽」感，又不抢眼
     '.ocgu-row-track{position:relative;height:8px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-border-l1) 82%,var(--dsw-alias-bg-base));overflow:hidden}' +
-    // 设置页进度条：与浮层同款（绿色填充 + 常驻光带，一直循环）
     '.ocgu-row-fill{position:absolute;left:0;top:0;bottom:0;overflow:hidden;border-radius:999px;background:var(--ocgu-c-bar,var(--dsw-alias-state-success-primary));transition:width .45s cubic-bezier(.22,.9,.28,1)}' +
     '.ocgu-row-fill[data-level="warn"]{background:var(--ocgu-c-bar-warn,var(--dsw-alias-state-warn-primary))}' +
     '.ocgu-row-fill[data-level="danger"]{background:var(--ocgu-c-bar-danger,var(--dsw-alias-state-error-primary))}' +
     '.ocgu-row-fill[data-level="empty"]{background:var(--dsw-alias-label-tertiary)}' +
     '.ocgu-row-fill::after{content:"";position:absolute;top:0;bottom:0;left:0;width:calc(100% * 100 / var(--ocgu-pct,100));background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--dsw-alias-label-primary-foreground) 40%,transparent),transparent);transform:translateX(-100%);animation:ocgu-shine 2.8s ease-in-out infinite}' +
-    // 倒计时在标题行、百分比左侧：不换行、随标签挤压让位
     '.ocgu-row-reset{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}' +
-    // ---------- 设置页：开关 —— 逐行照抄宿主控件 ----------
-    // DSH 官方对插件的指引原文：插件自绘控件应「copy markup, CSS, and behavior from the primitive」，
-    // 类名换成自己的前缀、只保留 --dsw-alias-* 令牌，并保留 role="switch" + aria-checked 等行为。
-    // 开关尺寸与配色只能取宿主的这几个令牌：brand-primary 是高对比中性色（浅色＝近黑 / 深色＝近白），
-    // 若拿它当 OFF 轨道、再把手柄写死成白色，深色主题下就是白底白柄（手柄隐形）。正解是：
-    //   ON  轨道 = brand-primary（浅色＝近黑 / 深色＝近白），手柄 = label-primary-foreground（与轨道反色）
-    //   OFF 轨道 = border-l3（浅色 #0000001f / 深色 #ffffff29），手柄 = switch-thumb
+    // 开关对齐宿主控件：OFF 轨道用 border-l3、手柄用 switch-thumb，避免深色主题下白底白柄不可见。
     '.ocgu-switch{box-sizing:border-box;position:relative;flex:0 0 auto;width:36px;height:20px;padding:2px;border:0;border-radius:999px;corner-shape:round;background:var(--dsw-alias-border-l3);cursor:pointer;-webkit-appearance:none;appearance:none}' +
     '.ocgu-switch[aria-checked="true"]{background:var(--dsw-alias-brand-primary)}' +
     '.ocgu-switch:disabled{cursor:default;opacity:.5}' +
@@ -360,89 +264,62 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     '.ocgu-thumb{display:block;width:16px;height:16px;border-radius:50%;corner-shape:round;background:var(--dsw-alias-label-primary-foreground);transition:transform .12s ease}' +
     '.ocgu-switch[aria-checked="false"] .ocgu-thumb{background:var(--dsw-alias-switch-thumb)}' +
     '.ocgu-switch[aria-checked="true"] .ocgu-thumb{transform:translate(16px)}' +
-    // ---------- 设置页：字段 / 控件（逐个照抄宿主 CSS-module 原文，类名前缀换成 ocgu-）----------
-    // 字段版式：**左侧 = 「标题(+徽章) + 描述」紧凑块（标题→描述仅 2px）**，**右侧 = 控件贴右**，
-    // 整行用 align-items:center 让左右两块垂直居中对齐 —— 一行就是一行。
-    // 提示放在右侧组里、控件之前：行高由控件(28px)决定，提示(18px)不改变行高 → 零位移。
-    // 窄面板（右侧组放不下）时右侧组整体换行，margin-left:auto 仍保持贴右。
+    // 字段行：标题 / 说明在左、控件贴右；窄宽度时自动换行。
     '.ocgu-field{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;padding:12px 0;border-bottom:1px solid var(--dsw-alias-border-l1)}' +
     '.ocgu-field-main{display:flex;flex-direction:column;gap:2px;flex:1 1 220px;min-width:0}' +
+    // 有状态的结果提示放在标题行，不挤占右侧控件，也不改变行高。
     '.ocgu-field-titlerow{display:flex;align-items:center;gap:8px;min-width:0}' +
     '.ocgu-field-title{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;line-height:1.5;color:var(--dsw-alias-label-primary)}' +
     '.ocgu-field-right{display:flex;align-items:center;gap:10px;flex:none;margin-left:auto}' +
-    // 分段控件（二选一 / 多选一）：所有实例共用一块「滑动滑块」——由 <Seg> 组件量出选中项后写 transform/width
+    // 分段控件由 <Seg> 测量选中项并移动绝对定位滑块，所有实例共用。
     '.ocgu-seg{position:relative;display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:9px;background:var(--dsw-alias-interactive-bg-hover)}' +
     '.ocgu-seg-ind{position:absolute;top:2px;left:0;width:0;height:calc(100% - 4px);border-radius:7px;background:var(--dsw-alias-bg-base);box-shadow:0 1px 2px rgba(0,0,0,.10);opacity:0;z-index:0;pointer-events:none;will-change:transform,width;transition:transform .24s cubic-bezier(.22,.61,.36,1),width .24s cubic-bezier(.22,.61,.36,1),opacity .12s linear}' +
     '.ocgu-seg-item{position:relative;z-index:1;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12.5px;line-height:1;padding:5px 10px;border-radius:7px;cursor:pointer;transition:color .18s ease}' +
     '.ocgu-seg-item[data-on="1"]{color:var(--dsw-alias-label-primary);font-weight:500}' +
     '.ocgu-field-control{display:flex;align-items:center;flex-wrap:wrap;gap:8px}' +
-    // 块布局（两把 Key 用）：标题/描述独占一行，控件行**通栏** —— 输入框左到头、右到按钮（自己撑满）
+    // 两把 Key 等长内容使用上下布局，输入框占满一行。
     '.ocgu-field[data-layout="block"] .ocgu-field-main{flex:1 1 100%}' +
     '.ocgu-field[data-layout="block"] .ocgu-field-right{flex:1 1 100%;margin-left:0}' +
     '.ocgu-field[data-layout="block"] .ocgu-field-control{flex:1 1 auto;min-width:0}' +
     '.ocgu-field[data-layout="block"] .ocgu-input{flex:1 1 auto;min-width:120px}' +
-    // 分组标题行（标题在左；右侧 = 时间/提示 + 操作按钮，如「OpenCode Go 用量详情」那一行）
     '.ocgu-subrow{display:flex;align-items:center;gap:12px;margin:24px 0 2px}' +
     '.ocgu-subrow .ocgu-sub{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
     '.ocgu-subrow-right{display:flex;align-items:center;gap:10px;flex:none}' +
     '.ocgu-subrow-right .ocgu-msg{max-width:none}' +
-    // 标签栏：左侧三个标签（复用 .ocgu-seg 分段控件），右侧常驻「恢复默认设置」+ 结果提示
     '.ocgu-tabs{display:flex;align-items:center;gap:12px;margin:22px 0 16px}' +
-    // 防横向溢出：flex 子项默认 min-width:auto，英文长文案会把整行撑出容器
     '.ocgu-field,.ocgu-field-main,.ocgu-field-right,.ocgu-field-control,.ocgu-tabs,.ocgu-seg{min-width:0}' +
     '.ocgu-field[data-layout="inline"]>.ocgu-field-main{flex:1 1 auto}' +
-    // 说明文字过长时：主列变窄并自动换行，右侧控件留在同一行（不再整行折行把行撑高）
     '.ocgu-field[data-layout="inline"]{flex-wrap:nowrap}' +
     '.ocgu-field[data-layout="inline"] .ocgu-hint{white-space:normal;overflow-wrap:anywhere}' +
     '.ocgu-field[data-layout="inline"]>.ocgu-field-right{flex:0 0 auto;margin-left:auto}' +
     '.ocgu-field[data-layout="inline"] .ocgu-field-title{white-space:normal}' +
     '.ocgu-tabs .ocgu-seg{flex:0 0 auto;gap:4px;padding:2px}' +
-    // 嵌入插件管理器的 Bundle 设置页签时：去掉外层标题，标签与字段在窄栏内允许换行
     '.ocgu-embedded{width:100%;min-width:0}' +
+    // 嵌入插件管理器的 Bundle 设置页签时隐藏外层标题，并允许标签换行。
     '.ocgu-embedded>.ocgu-tabs{flex-wrap:wrap;margin-top:0}' +
     '.ocgu-embedded .ocgu-field[data-layout="inline"]{flex-wrap:wrap}' +
-    // 标签：更宽、高度压到与「恢复默认设置」按钮等高（按钮 28px = 24px 标签 + 上下各 2px 容器内边距）
     '.ocgu-tabs .ocgu-seg-item{height:24px;padding:0 22px;font-size:13px;line-height:1;border-radius:7px}' +
     '.ocgu-tabs .ocgu-msg{margin-left:auto}' +
-    // ── 切换动效 ──
-    // ① 标签文字略加粗（底色由通用 .ocgu-seg-ind 滑块承担）
     '.ocgu-tabs .ocgu-seg-item[data-on="1"]{font-weight:600}' +
-    // ② 面板内容入场：淡入 + 轻微上移（仅切换时挂载，因此每次切换都会播一次）
     '.ocgu-tabpane{animation:ocgu-tab-in .22s cubic-bezier(.22,.61,.36,1) both}' +
     '@keyframes ocgu-tab-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}' +
-    // ③ 尊重系统「减少动态效果」
-    '@media (prefers-reduced-motion: reduce){.ocgu-seg-ind{transition:none}.ocgu-tabpane{animation:none}}' +    // 侧栏入口开关：位于三个标签与「恢复默认设置」之间，靠左紧凑排布
+    '@media (prefers-reduced-motion: reduce){.ocgu-seg-ind{transition:none}.ocgu-tabpane{animation:none}}' +
     '.ocgu-tabs-toggle{display:inline-flex;align-items:center;gap:8px;margin-left:4px}' +
     '.ocgu-tabs-label{font-size:12.5px;line-height:1;color:var(--dsw-alias-label-secondary);white-space:nowrap}' +
-    // 侧栏入口打开后的整页面板：居中单列、与设置页同宽
-    // 整页容器：逐条对齐宿主官方页面骨架（asar 内 .V7pFBG_page / .pageHead）：
-    //   官方 = 外层 flex 列 + align-items:center + 左右 padding clamp(24px,4vw,48px)，子项 width:100%/max-width:960px，
-    //   页头 padding-top:28px。这样侧栏页与其他官方页（插件 / 自动化任务）左右边界、留白完全一致。
+    // 侧栏整页与官方页面一致：居中单列、左右留白、内容最大宽度 960px。
     '.ocgu-page{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;width:100%;padding:28px clamp(24px,4vw,48px) 48px;overflow:auto}' +
     '.ocgu-page>*{box-sizing:border-box;width:100%;max-width:960px;min-width:0}' +
-    // 标题行（标题 + 右侧图标按钮）
     '.ocgu-title-row{display:flex;align-items:center;gap:10px}' +
-    // 标题右侧的版本号小字
     '.ocgu-ver{font-size:10.5px;font-weight:400;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;letter-spacing:.2px}' +
-    // 无边框图标按钮（标题右侧）：默认透明无框，hover 只给一点底色
     '.ocgu-iconbtn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;border-radius:6px;transition:background-color .18s ease,color .18s ease}' +
     '.ocgu-iconbtn:hover{background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 12%,transparent);color:var(--dsw-alias-label-primary)}' +
     '.ocgu-iconbtn svg{display:block}' +
-    // 悬浮窗总开关关闭时：下辖条目整行变灰且不可操作
     '.ocgu-field[data-disabled="1"]{opacity:.45}' +
     '.ocgu-field[data-disabled="1"] .ocgu-field-control{pointer-events:none}' +
-    // 宿主 checkbox 模块原文：checkbox{inline-flex;gap:6px;cursor:pointer}
-    //   input{flex:0 0 auto;width:16px;height:16px;margin:0;accent-color:brand-primary}
-    //   input:focus-visible{outline:focus-ring;outline-offset:2px}  :has(input:disabled){opacity:.5}
-    //   （字号跟本行控件对齐用 12px，其余照抄）
     '.ocgu-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap}' +
     '.ocgu-check input{flex:0 0 auto;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:inherit}' +
     '.ocgu-check input:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}' +
     '.ocgu-check:has(input:disabled){cursor:default;opacity:.5}' +
-    // 宿主 button 模块原文：base{gap:4px;border:none;border-radius:radius-md;font-size:14px;line-height:22px;padding:0 14px}
-    //   sm{height:28px;font-size:12px;line-height:18px;padding:0 10px;border-radius:radius-sm}
-    //   primary{background:button-primary-fill;color:label-primary-foreground} outline{border:.5px solid border-l3}
-    //   ghost:hover{background:interactive-bg-hover}     （设置页用 sm 尺寸）
     '.ocgu-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:28px;padding:0 10px;border:none;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:12px;line-height:18px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background-color .12s ease,opacity .12s ease}' +
     '.ocgu-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}' +
     '.ocgu-btn:disabled{opacity:.5;cursor:default}' +
@@ -450,14 +327,11 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     '.ocgu-btn[data-kind="primary"]{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}' +
     '.ocgu-btn[data-kind="primary"]:hover:not(:disabled){background:var(--dsw-alias-button-primary-fill);opacity:.9}' +
     '.ocgu-btn[data-kind="outline"]{border:.5px solid var(--dsw-alias-border-l3)}' +
-    // 宿主把「清空 / 重置」这类次要动作做成无边框小字（原文：_reset_{border:none;background:none;padding:0;font-size:12px;color:label-secondary}）
     '.ocgu-btn[data-kind="link"]{height:auto;padding:0;border:none;background:none;font-size:12px;color:var(--dsw-alias-label-secondary)}' +
     '.ocgu-btn[data-kind="link"]:hover:not(:disabled){background:none;color:var(--dsw-alias-label-primary)}' +
-    // 用量页的「手动刷新」：链接样式 + 重点色（品牌蓝，与进度条同色；带兜底值防令牌缺失）
     '.ocgu-btn[data-kind="link"][data-accent="1"]{color:var(--dsw-alias-brand-primary,#4d6bfe);font-weight:500}' +
     '.ocgu-btn[data-kind="link"][data-accent="1"]:hover:not(:disabled){color:var(--dsw-alias-brand-primary,#4d6bfe);opacity:.82;text-decoration:underline}' +
     '.ocgu-btn[data-kind="link"][data-accent="1"]:disabled{opacity:.5}' +
-    // 导出配置确认弹窗（fixed 覆盖整个视口；面板用宿主层级底色）
     '.ocgu-modal-mask{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.42)}' +
     '.ocgu-modal{box-sizing:border-box;width:min(440px,100%);padding:18px 20px 16px;border-radius:14px;border:.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:0 18px 48px rgba(0,0,0,.28)}' +
     '.ocgu-modal-title{font-size:14px;line-height:22px;font-weight:600;margin-bottom:8px}' +
@@ -469,33 +343,28 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     '.ocgu-input{box-sizing:border-box;height:28px;padding:0 10px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font-family:inherit;font-size:13px;line-height:1.5;outline:none;transition:border-color .12s ease}' +
     '.ocgu-input::placeholder{color:var(--dsw-alias-label-tertiary)}' +
     '.ocgu-input:focus{border-color:var(--dsw-alias-border-l3);outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}' +
-    // 结果提示：单行、超长省略号截断（不换行、不挤压控件），出现时轻微淡入
     '.ocgu-msg{flex:0 1 auto;min-width:0;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:1.5;color:var(--dsw-alias-state-success-primary);animation:ocgu-msg-in .22s ease-out}' +
     '.ocgu-msg[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}' +
     '.ocgu-msg[data-tone="muted"]{color:var(--dsw-alias-label-tertiary)}' +
     '@keyframes ocgu-msg-in{from{opacity:0}to{opacity:1}}' +
     '.ocgu-err{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-state-error-primary)}' +
     '.ocgu-hint{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}' +
-    // 页面标题：对齐官方「Agent 预设」那页的标题层级（大字号 + 加粗）
     '.ocgu-sec{font-size:20px;line-height:28px;font-weight:600;color:var(--dsw-alias-label-primary)}' +
-    // 分组小标题（「OpenCode Go 用量详情」「设置」）：比字段标题(13/500)明显大一档且加粗
     '.ocgu-sub{font-size:15px;line-height:24px;font-weight:600;color:var(--dsw-alias-label-primary);margin:24px 0 2px}' +
     '.ocgu-card{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,12px);padding:14px 16px;background:var(--dsw-alias-settings-card-fill,var(--dsw-alias-bg-layer-2))}' +
-    // 宿主胶囊原文：_pill_{height:24px;padding:0 8px;border:none;border-radius:999px;corner-shape:round;font-size:12px;line-height:18px;color:label-secondary;background:bg-layer-2}
     '.ocgu-badge{display:inline-flex;align-items:center;flex:none;height:24px;padding:0 8px;border:none;border-radius:999px;corner-shape:round;font-size:12px;line-height:18px;white-space:nowrap;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2)}' +
     '.ocgu-badge[data-tone="ok"]{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,var(--dsw-alias-bg-layer-2))}' +
     '.ocgu-badge[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 16%,var(--dsw-alias-bg-layer-2))}';
 
   // ---------- 通用工具 ----------
-  // 读取本插件在 Loader 里的配置投影（宿主写入的派生快照也在这里）
-  // Remote result compatibility: 0.2.x wraps calls in { ok, value, error };
-  // 0.3.x generated Remote methods return the value directly and throw on failure.
+  // Remote 0.2.x 返回 {ok,value,error}，0.3+ 直接返回值或抛错；统一成前者的形状。
   function remoteResult(res) {
     if (res && typeof res === 'object' && typeof res.ok === 'boolean') {
       return { ok: res.ok, value: res.value, error: res.error };
     }
     return { ok: true, value: res, error: null };
   }
+  // 先按 ns 精确匹配；id 被改名时再按本插件 schema 特征兜底识别。
   function readNs(remote) {
     if (!remote || !remote.settings) return Promise.resolve(null);
     return remote.settings.describe().then(function (res) {
@@ -507,7 +376,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       for (i = 0; i < nss.length; i++) {
         if (nss[i] && nss[i].ns === NS) { nsRef = NS; return nss[i]; }
       }
-      // 兜底：patch 行 id 与本文件声明不一致时，按 schema 特征认出自己
       for (i = 0; i < nss.length; i++) {
         var sc = nss[i] && nss[i].schema;
         var props = sc && sc.properties;
@@ -522,6 +390,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
   function nsValue(view) {
     return view && view.value && typeof view.value === 'object' ? view.value : {};
   }
+  // 写入遇到 revision / conflict 时重读最新快照并重试一次。
   function updateNs(remote, view, patch, cb) {
     var rev = view && view.revision;
     var retryAfterConflict = function (msg) {
@@ -542,14 +411,12 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       cb(msg, null);
     }).catch(function (e) {
       var msg = String((e && e.message) || e);
-      // 0.3.x Remote 可能直接抛 revision/conflict，而不是返回 { ok:false }。
       if (/revision|conflict/i.test(msg)) { retryAfterConflict(msg); return; }
       cb(msg, null);
     });
   }
   function fmtTime(iso) {
     if (!iso) return '';
-    // 语言无关的固定格式（与原先 zh-CN 数值格式一致），避免硬编码语言
     var d = new Date(iso);
     if (isNaN(d.getTime())) return iso;
     var p = function (n) { return (n < 10 ? '0' : '') + n; };
@@ -569,16 +436,10 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     if (hours < 24) return t('rel.hour', { n: hours });
     return t('rel.day', { n: Math.floor(hours / 24) });
   }
-  // 各窗口的理论最长时长（分钟）：5 小时窗口尚未开始时，rolling.resetsAt 返回
-  // “当前时刻 + 5 小时”（窗口开始后才固定）；服务端时间与客户端时钟的微小偏差
-  // 可能让剩余时间略超上限，按窗口长度封顶，避免显示成「5 小时 1 分钟」或「7 天 1 小时」。
+  // rolling 未开始时 resetsAt 是“当前时刻 + 5 小时”，开始后固定；时钟偏差可能让它略超上限。
+  // 倒计时按窗口上限封顶并向上取整，避免窗口初期在“5 小时 / 4 小时 59 分”之间跳变。
   var WINDOW_MAX_MINUTES = { rolling: 5 * 60, weekly: 7 * 24 * 60 };
-  // 重置倒计时：由 resetsAt 现算，不依赖宿主再刷新。
-  // 向上取整到分钟（而不是向下取整）：5 小时窗口尚未开始时，滚动 resetsAt 为
-  // 「当前时间 + 5 小时」，会随刷新及服务端/客户端时钟偏差在 5 小时上下浮动；
-  // 向下取整会在 5 小时与 4 小时 59 分钟之间反复横跳。向上取整并封顶后，
-  // 只要剩余时间超过 4 小时 59 分，就稳定显示「5 小时」，
-  // 整个第一分钟都不会再跳回 4 小时 59 分钟。
+  // 倒计时每次现算，不依赖宿主再刷新；不足 1 分钟仍显示 1 分钟。
   function fmtCountdown(iso, t, kind) {
     t = t || tZh;
     if (!iso) return '';
@@ -589,7 +450,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var mins = Math.ceil(ms / 60000);
     var maxMins = WINDOW_MAX_MINUTES[kind] || 0;
     if (maxMins > 0 && mins > maxMins) mins = maxMins;
-    // 还剩不足 1 分钟时仍显示「1 分钟」，不显示「0 分钟后重置」。
     if (mins < 1) mins = 1;
     if (mins < 60) return t('cd.min', { n: mins });
     var hours = Math.floor(mins / 60);
@@ -605,8 +465,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     if (v > max) return max;
     return v;
   }
-  // 进度口径（设置页可切换）：left = 剩余（默认），used = 已使用。
-  // 内部数据始终是「已用」，这里只在显示层换算成当前口径的值与风险等级。
+  // 数据始终按官方“已用”百分比保存；仅显示层按 percentMode 换算成已用或剩余。
   function modeOf(value) {
     return value && value.percentMode === 'used' ? 'used' : 'left';
   }
@@ -619,13 +478,11 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     return { value: l, level: l <= 5 ? 'danger' : (l <= 20 ? 'warn' : 'ok') };
   }
 
-  // ---------- 配额参考 / 计价币种（浮层与设置页共用） ----------
-  // 当前界面语言：用插件自己的字典反查（中文字典的取值含汉字），不依赖宿主暴露 locale id，
-  // 也不绑定具体文案（改名不会踩坑）。
+  // ---------- 配额参考 / 计价币种 ----------
+  // 用内置中文字典判断语言，不依赖宿主私有 locale 字段。
   function isZhLocale(t) {
     try { return /[\u4e00-\u9fa5]/.test(String(t('tab.usage'))); } catch (e) { return true; }
   }
-  // 计价币种：auto = 中文 ¥ / 英文 ＄；cny / usd 为强制
   function currencyOf(value, t) {
     var m = String((value && value.currencyMode) || 'auto');
     if (m === 'cny' || m === 'usd') return m;
@@ -635,21 +492,18 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var r = Number(value && value.fxUsdCny);
     return r > 0 ? r : 6.69;
   }
-  // 美元金额 → 当前显示币种文本
   function usdText(value, t, usd) {
     if (!isFinite(usd)) return '--';
     var cur = currencyOf(value, t);
     var n = cur === 'cny' ? usd * fxRateOf(value) : usd;
     return (cur === 'cny' ? '¥' : '$') + n.toFixed(2);
   }
-  // 人民币金额 → 当前显示币种文本
   function cnyText(value, t, cny) {
     if (!isFinite(cny)) return '--';
     var cur = currencyOf(value, t);
     var n = cur === 'usd' ? cny / fxRateOf(value) : cny;
     return (cur === 'cny' ? '¥' : '$') + n.toFixed(2);
   }
-  // 余额文本：接口给的是 ¥，按显示币种换算（非 CNY 币种原样显示，避免二次换算）
   function curBalanceText(value, t) {
     var b = (value && value.balance) || {};
     var n = Number(b.totalBalance);
@@ -661,17 +515,15 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var list = value && Array.isArray(value.goModels) ? value.goModels : [];
     return list.filter(function (m) { return m && m.id; });
   }
-  // 月度「已使用」百分比：官方接口的 percent 恒为「已用」（进度口径只影响面板显示，不改数据）
   function monthlyUsedPct(value) {
     var u = (value && value.usage && value.usage.monthly) || {};
     var pct = Number(u.percent);
     if (!isFinite(pct)) pct = 0;
     return clampNum(pct, 0, 100);
   }
-  // 配额折算：Go 档月度配额（美元）× 月度已用百分比
+  // 折算口径：Go 档月度配额（美元）× 月度已用百分比；参考模型最多选 5 个。
   var QUOTA_MAX_MODELS = 5;
   var DEFAULT_QUOTA_MODEL_ID = 'deepseek-v4.1-flash';
-  // 选中的参考模型 id 列表：优先 quotaRefModels，其次旧单值 quotaRefModel，最后默认 DS V4.1 Flash
   function quotaModelIds(value) {
     var out = [];
     var arr = value && Array.isArray(value.quotaRefModels) ? value.quotaRefModels : [];
@@ -688,7 +540,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     for (var i = 0; i < list.length; i++) byId[list[i].id] = list[i];
     var ids = quotaModelIds(value), out = [];
     for (var j = 0; j < ids.length; j++) if (byId[ids[j]]) out.push(byId[ids[j]]);
-    // 未选中任何模型 / 选中的 id 全部失效：优先回退到默认 DS V4.1 Flash，其次列表第一个
     if (!out.length && list.length) {
       var def = null;
       for (var k = 0; k < list.length; k++) if (list[k].id === DEFAULT_QUOTA_MODEL_ID) { def = list[k]; break; }
@@ -706,14 +557,12 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       left: hasQuota ? q * (1 - used / 100) : NaN
     };
   }
-  // 浮窗左侧配额剩余：只显示用户单选的那个模型；失效/未选时回退到第一个已选模型
   function pillQuotaModelOf(value) {
     var models = quotaModels(value);
     var want = String((value && value.pillQuotaModel) || '');
     for (var i = 0; i < models.length; i++) if (models[i].id === want) return models[i];
     return models[0] || null;
   }
-  // 抓取失败清单：点名到具体数据源（用量 / 余额 / 汇率 / 模型表）
   function fetchErrors(value, t) {
     var out = [];
     if (!value) return out;
@@ -723,7 +572,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     if (value.goModelsError) out.push(t('err.models'));
     return out;
   }
-  // 数据来源说明（用于 tooltip）：实时值 / 内置快照 + 时间
   function quotaSrcHint(value, t) {
     var live = String((value && value.goModelsSource) || '') === 'live';
     var at = String((value && value.goModelsAt) || '');
@@ -735,8 +583,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       + (rd ? (isZhLocale(t) ? '，' : ', ') + t('quota.fxRateDate', { d: rd }) : '');
     return t('quota.monthSrc', { models: m, fx: fx, rate: fxRateOf(value).toFixed(4) });
   }
-  // 配额四行文本（浮层与设置页共用同一份内容）：标题 / 参考模型 / 月配额 / 已消耗·剩余
-  // 短时间戳：26/10/22 17:03:45（设置页小字用）
   function fmtStampShort(iso) {
     var d = new Date(iso);
     if (!iso || isNaN(d.getTime())) return '';
@@ -744,13 +590,11 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     return String(d.getFullYear()).slice(2) + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate())
       + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
   }
-  // 抓取状态后缀：成功 / 失败（沿用兜底）
   function srcStatus(value, which, t) {
     var live = String((which === 'models' ? value.goModelsSource : value.fxSource) || '') === 'live';
     if (live) return t('quota.ok');
     return t(which === 'models' ? 'quota.staleModels' : 'quota.staleFx');
   }
-  // 模型表 / 汇率小字（各自只讲自己，带更新时间与刷新结果）
   function quotaModelHint(value, t) {
     var at = String((value && value.goModelsAt) || '');
     if (!at) return t('quota.loading');
@@ -765,7 +609,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       status: at ? srcStatus(value, 'fx', t) : ''
     });
   }
-  // 单个模型的金额三态：正常 / 免费 / 无限制
   function quotaTextsFor(value, t, model) {
     var q = quotaForModel(value, model);
     var usable = isFinite(q.quota) && q.quota > 0;
@@ -777,7 +620,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       left: usable ? usdText(value, t, q.left) : '--'
     };
   }
-  // 设置页配额：每个选中的参考模型一行，字段拆成四列供网格对齐
   function quotaSetRows(value, t) {
     if (!goModelList(value).length) return [];
     return quotaModels(value).map(function (m) {
@@ -785,7 +627,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       return { key: m.id, name: (m.name || m.id), quota: a.quota, used: a.used, left: a.left };
     });
   }
-  // 浮层配额：每个选中的参考模型一行（左名称、右剩余金额）
   function quotaTipRows(value, t) {
     if (!goModelList(value).length) return [];
     return quotaModels(value).map(function (m) {
@@ -798,8 +639,8 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     if (cur === 'USD') return '$';
     return cur + ' ';
   }
-  // 手动刷新：递增 refreshRequest 触发宿主重新拉取（余额 + 用量同轮），
-  // 然后轮询等待 lastUpdated 变化
+  // 手动刷新必须先重读最新配置 / revision，再递增 refreshRequest；整个等待最多 20 秒。
+  // 调用方另设 22 秒 watchdog 解锁按钮，不能早于这里的上限。
   function requestRefresh(remote, view, opts) {
     var getRemote = (opts && typeof opts.getRemote === 'function') ? opts.getRemote : function () { return remote; };
     var currentRemote = function () {
@@ -819,7 +660,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       if (opts.onDone) opts.onDone(ok, msg, nv);
     };
     if (opts.onStart) opts.onStart();
-    // 手动刷新整体等待上限 20 秒（包含读取最新配置、写入 refreshRequest 与等待 lastUpdated）。
     timeoutTimer = setTimeout(function () {
       finish(false, ERR_TIMEOUT, null);
     }, 20000);
@@ -839,7 +679,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
         pollTimer = setInterval(function () {
           readNs(currentRemote()).then(function (nv) {
             if (finished) return;
-            // readNs 暂时拿不到快照时继续等，由整体 20 秒 timeoutTimer 收尾。
             if (!nv) return;
             var val = nsValue(nv);
             if (val.lastUpdated && val.lastUpdated !== before) {
@@ -853,25 +692,17 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     });
   }
 
-  // ---------- 位置锚定引擎 ----------
-  // 不记绝对坐标。松手时比较浮窗四边到各候选锚线的距离，取最近者，只记「锚线 + 偏移」；
-  // 窗口或输入框尺寸变化时按锚线重算像素位置。
-  // 水平锚线：输入框卡片左/右边（官方 InputBar 的 data-composer-card）、窗口左/右边
-  // 垂直锚线：输入框卡片上/下边、窗口顶/底边
   function findComposerCard() {
     try {
       var el = document.querySelector('[data-composer-card]');
       if (!el || !el.getBoundingClientRect) return null;
       var r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) return r;
-    } catch (e) { /* 查询失败则视为无卡片，退化为视口锚定 */ }
+    } catch (e) {  }
     return null;
   }
-  // 拖放专用：只允许视口锚线。
-  // 为什么不用卡片锚线：card-* 的偏移是相对「输入框卡片实时 rect」存的，而卡片的
-  // 高度/位置会随聚焦、草稿行、提示行变化 → 松手后浮窗会被反算到别处（看起来像自己跳开）。
-  // 视口边沿在一次会话里几乎不变 → 视口锚线才能做到「放哪儿就是哪儿」。
-  // 旧配置里已存下的 card-* 仍由 resolvePos 正常渲染（向后兼容），只是不再产生新的。
+  // 松手时取最近的视口锚线，只保存锚线 + 偏移（0.1px 精度）；窗口尺寸变化后重算。
+  // 不用输入框卡片锚线做新拖动：卡片会随焦点 / 草稿高度变化，松手后浮窗会漂移。
   function pickViewAnchors(rect, vw, vh) {
     var xs = [
       { a: 'view-left', d: Math.abs(rect.left), o: rect.left },
@@ -884,21 +715,19 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var bx = xs[0], by = ys[0], i;
     for (i = 1; i < xs.length; i++) if (xs[i].d < bx.d) bx = xs[i];
     for (i = 1; i < ys.length; i++) if (ys[i].d < by.d) by = ys[i];
-    // 0.1px 精度：整数化会在松手后引入最多 0.5px 的位移（放大后可见的"抖一下"）
     var r1 = function (v) { return Math.round(v * 10) / 10; };
     return { widgetAnchorX: bx.a, widgetOffsetX: r1(bx.o), widgetAnchorY: by.a, widgetOffsetY: r1(by.o) };
   }
+  // 旧配置的 card-* 锚点继续兼容；找不到输入框卡片时退回同名视口边缘。
   function resolvePos(cfg, cardRect, node) {
     var vw = window.innerWidth || 0;
     var vh = window.innerHeight || 0;
-    // 尺寸取「视觉尺寸」：缩放档位用 transform 实现，offsetWidth 不含变换，会算错右/下锚线
     var rect = (node && typeof node.getBoundingClientRect === 'function') ? node.getBoundingClientRect() : null;
     var w = rect ? rect.width : 0;
     var h = rect ? rect.height : 0;
     var ax = cfg.widgetAnchorX, ox = cfg.widgetOffsetX;
     var ay = cfg.widgetAnchorY, oy = cfg.widgetOffsetY;
     var x, y;
-    // 卡片缺失（非会话面板）时退化为同名视口边缘
     if (ax === 'card-left') x = (cardRect ? cardRect.left : 0) + ox;
     else if (ax === 'card-right') x = (cardRect ? cardRect.right : vw) + ox - w;
     else if (ax === 'view-left') x = ox;
@@ -918,23 +747,14 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var y = t('anchor.' + (typeof ay === 'string' && ay ? ay : 'view-bottom'));
     return x + ' · ' + y;
   }
-  // 默认位置 = 窗口左下角（贴左边 7px、距底 9.2px，即用户日常使用的位置）；
-  // 「重置位置」与「恢复默认设置」都回到这里，resetAll 的 patch 直接复用本对象。
+  // 默认贴窗口左下角；重置位置与恢复默认设置共用。
   var DEFAULT_ANCHORS = { widgetAnchorX: 'view-left', widgetOffsetX: 7, widgetAnchorY: 'view-bottom', widgetOffsetY: -9.2 };
   var REVEAL_MS = 3000;
-  // 刷新超时的哨兵值：文案交给界面层按语言生成，helper 里不放中文（否则英文界面会中英混排）
   var ERR_TIMEOUT = '@timeout';
-  // 设置页行内提示的停留时长：3 秒后自动消失（不留着占位、也不用用户手动清）
   var MSG_MS = 3000;
-  // 自动刷新「更新中」相位的兜底时长：宿主单请求超时 20s（两个请求并行），超过这个时间说明
-  // 这一轮不会回结果了（宿主提前返回 / 连接挂起），把流光收回，不能让一直转。
+  // 自动刷新的 loading 流光最多亮 25 秒，超时强制收回，避免请求悬挂后一直转。
   var AUTO_LOADING_MAX_MS = 25000;
-  // 迷你圆环几何：viewBox 24×24、r=10（描边 2.2 → 外径 22.2），周长即 dash 总长；
-  // 弧长按剩余百分比取：strokeDashoffset = C × (1 - left/100)，剩余 0% 时偏移全长 = 不画。
-  // （原 viewBox 18×18、r=8：环小、环心 8px 数字放两位数很挤，故整体放大）
-  // 浮窗缩放档位：默认 1；小 0.9 / 大 1.1 / 更大 1.2 / 最大 1.3。
-  // 用 CSS transform 对浮窗根元素整体缩放 —— 余额、三环、悬停浮层一起等比变化，无需改任何尺寸常量。
-  // 档位（从左到右）：减小 20% / 减小 10% / 默认 / +15% / +30% / +50% / +75% / +100%
+  // 浮窗缩放档位；用 transform 整体缩放，悬停浮层一起变化。
   var SCALE_STEPS = [0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
   var SCALE_DEFAULT_INDEX = 2;
   function scaleIndexOf(value) {
@@ -948,23 +768,18 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     return best;
   }
   function scaleOf(value) { return SCALE_STEPS[scaleIndexOf(value)]; }
+  // 迷你圆环：viewBox 24、r=10，周长是 dash 总长；弧长按剩余百分比取。
   var RING_BOX = 24;
   var RING_MID = RING_BOX / 2;
   var RING_R = 10;
   var RING_C = 2 * Math.PI * RING_R;
-  // 三个窗口的展示口径：浮窗只放得下 1 个字符的短标签（R = Rolling / 5 小时、W = 本周、M = 本月），
-  // 完整口径在 aria-label / 浮窗 title / 设置页标题里
-  // 浮窗只在环心显示剩余百分比（不再在环外单列 R/W/M 标签，浮窗更短）
   var WINDOWS = [
     { key: 'rolling', mini: 'R' },
     { key: 'weekly', mini: 'W' },
     { key: 'monthly', mini: 'M' }
   ];
 
-  // ---------- 文案（中英双语）----------
-  // 官方「外部客户端插件」写法：注册 slot 时带 locale: NS，组件即从框架拿到 t 席位；
-  // 字典用 ctx.locale.register(NS, localeId, dict) 注册（挂载时做，见 apply 末尾）；
-  // label 用 () => locale.bind(NS)(key) 以便跟随语言切换重新求值。
+  // ---------- 中英文案 ----------
   var LOCALE_NS = 'opencode-go-usage';
   var I18N = {
     zh: {
@@ -983,7 +798,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       'label.minimal': '极简模式',
       'title.minimal': '三环嵌套（R / W / M），余额取整显示在环旁',
       'tip.balanceLabel': 'DeepSeek账户余额：',
-      // ── 配额参考（按 Go 档月度配额 × 月度已用百分比折算）──
       'msg.keyTooLong': 'Key 过长（最多 512 个字符）',
       'quota.title': 'OpenCode Go 套餐配额',
       'usage.barsTitle': '用量进度条',
@@ -1010,7 +824,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       'cur.cny': '¥ 人民币',
       'cur.usd': '$ 美元',
       'cur.autoHint': '自动：中文界面 ¥ / 英文界面 ＄',
-      // ── 抓取失败点名报错（浮层底部 / 设置页手动刷新左侧）──
       'err.prefix': '数据获取失败：',
       'err.usage': 'OCG 用量',
       'err.balance': 'DeepSeek 官方余额',
@@ -1091,7 +904,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       'ring.w.rolling': '5 小时',
       'ring.w.weekly': '本周',
       'ring.w.monthly': '本月',
-      // 配色（3.5.0）
       'sec.color': '配色',
       'field.colorUnified': '统一配色',
       'field.colorUnified.hint': '开启时用一个颜色同时覆盖环状与条状进度；关闭后可分别设置',
@@ -1222,7 +1034,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       'label.minimal': 'Minimal',
       'title.minimal': 'Nested rings (R / W / M) with the rounded balance beside them',
       'tip.balanceLabel': 'DeepSeek account balance: ',
-      // ── Quota reference (Go-tier monthly quota × monthly used percentage) ──
       'msg.keyTooLong': 'Key too long (512 characters max)',
       'quota.title': 'OpenCode Go plan quota',
       'usage.barsTitle': 'Usage progress bars',
@@ -1249,7 +1060,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       'cur.cny': '¥ CNY',
       'cur.usd': '$ USD',
       'cur.autoHint': 'Auto: ¥ in Chinese, $ in English',
-      // ── Per-source fetch failures (popover footer / left of the manual refresh button) ──
       'err.prefix': 'Fetch failed: ',
       'err.usage': 'OCG usage',
       'err.balance': 'DeepSeek balance',
@@ -1331,7 +1141,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       'ring.w.rolling': '5 hours',
       'ring.w.weekly': 'Weekly',
       'ring.w.monthly': 'Monthly',
-      // Colours (3.5.0)
       'sec.color': 'Colours',
       'field.colorUnified': 'Unified colour',
       'field.colorUnified.hint': 'One colour overrides both ring and bar progress; turn it off to set them separately',
@@ -1447,7 +1256,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       'label.float': 'OCG usage pill'
     }
   };
-  // 极简模板翻译：{name} 占位；取不到键时回落中文，再取不到就返回键名
+  // 缺失语言或词条时逐级回退中文，最后返回 key。
   function makeT(dict) {
     return function (key, params) {
       var s = dict[key];
@@ -1473,10 +1282,8 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       resetsAt: typeof w.resetsAt === 'string' ? w.resetsAt : ''
     };
   }
-  // ---------- 本期订阅预计用量走势（3.6.0）----------
-  // 官方控制台「Go usage · Renews … · On pace for N%」的取数逻辑：续费日 = monthly.resetsAt
-  // （实测该字段就是控制台显示的续费瞬间），本期起始 = 续费日往前推一个月；
-  // 按「(0,0) → (今天, 当前已用%)」直线外推到续费日即得预计用量，不需要历史每日数据。
+  // ---------- 预计用量走势 ----------
+  // 续费日取 monthly.resetsAt，周期起点为续费日前一个月；月末日期按目标月最后一天回落。
   function paceOf(usage) {
     var m = windowOf(usage, 'monthly');
     var end = Date.parse(m.resetsAt || '');
@@ -1486,7 +1293,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var day = startD.getDate();
     startD.setDate(1);
     startD.setMonth(startD.getMonth() - 1);
-    // 月末回退：3/31 往前一个月没有 2/31，取该月最后一天
     var dim = new Date(startD.getFullYear(), startD.getMonth() + 1, 0).getDate();
     startD.setDate(Math.min(day, dim));
     var start = startD.getTime();
@@ -1495,19 +1301,18 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var now = Math.min(Math.max(Date.now(), start), end);
     var frac = (now - start) / span;
     var used = clampNum(Number(m.percent), 0, 100);
-    // 本期刚开端时分母极小，外推会放大成离谱数字：<1% 进度不显示预计段
+    // 周期刚开头（不足 1%）不外推，避免分母太小得到夸张的预计值。
     if (frac < 0.01) {
       return { start: startD, end: endD, now: now, frac: frac, used: used, forecast: null, overshoot: false, xEnd: 1, labelDate: null };
     }
-    var rawF = used / frac; // 未取整的预计百分比（用于判断是否会在续费日前用满）
+    var rawF = used / frac;
     var overshoot = false, xEnd = 1, labelDate = null;
+    // 已用满或按当前速度会超额时，延长线到 100% 为止，并改用耗尽日期作为端点标签。
     if (used >= 99.5) {
-      // 已经被限流（用满）：直接视为今天耗尽
       overshoot = true;
       xEnd = frac;
       labelDate = new Date(now);
     } else if (rawF > 100.4) {
-      // 按当前速度会在续费日前用满：延长线打到 100% 虚线即止，端点标「耗尽日期」
       overshoot = true;
       xEnd = 100 / rawF;
       labelDate = new Date(start + span * xEnd);
@@ -1518,7 +1323,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       rawForecast: rawF, overshoot: overshoot, xEnd: xEnd, labelDate: labelDate
     };
   }
-  // 横轴日期：中文「10月25日」，英文「Oct 25」（与官方控制台一致，不写年份）
   var MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function fmtMonthDay(d, t) {
     if (!d) return '';
@@ -1529,8 +1333,8 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     return value.keyStatus === 'missing' || value.balanceKeyStatus === 'missing'
       || !!value.usageError || !!value.balanceError;
   }
-  // ---------- 极简模式三环映射（外 / 中 / 内 各显示哪个窗口） ----------
-  // 三个值必须互不相同；非法或冲突的配置一律回退默认（外 M / 中 W / 内 R），保证渲染永远拿到合法三元组。
+  // ---------- 极简模式三环映射 ----------
+  // 外 / 中 / 内必须是三个不同的窗口；非法或冲突配置回退默认 M / W / R。
   var RING_ROLES = ['outer', 'middle', 'inner'];
   var RING_FIELDS = { outer: 'ringOuter', middle: 'ringMiddle', inner: 'ringInner' };
   var RING_DEFAULT = { outer: 'monthly', middle: 'weekly', inner: 'rolling' };
@@ -1561,29 +1365,22 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     }
     return out;
   }
-  // 浮窗左侧那一行余额：按「浮窗左侧余额数据」取 DeepSeek 余额或 OCG 配额剩余
-  // 两路都先换算成当前「金额显示计价币种」；rounded = true 用于极简模式（去掉小数）
+  // 浮窗旁余额：DS 官方余额或按所选模型折算的 OCG 配额剩余，跟随全局计价币种。
   function pillBalanceText(value, t, rounded) {
     var s = String((value && value.pillBalanceSource) || 'deepseek') === 'quota'
-      ? quotaTextsFor(value, t, pillQuotaModelOf(value)).left  // 只显示用户单选的模型，金额跟随全局币种
-      : curBalanceText(value, t);          // DeepSeek 余额（接口给的是 ¥，按币种换算）
+      ? quotaTextsFor(value, t, pillQuotaModelOf(value)).left
+      : curBalanceText(value, t);
     if (s === '--') return s;
     return rounded ? s.replace(/\.\d+$/, '') : s;
   }
-  // 浮窗左侧余额的告警态：跟着当前来源走
   function pillBalanceWarn(value) {
     if (String((value && value.pillBalanceSource) || 'deepseek') === 'quota') return !!value.goModelsError;
     return !!(value.balanceError || value.balanceKeyStatus === 'missing');
   }
 
-  // ---------- 悬浮窗（余额 + OCG 用量 + 刷新状态提示） ----------
-  // 单行胶囊：点击 = 原位刷新 + 左侧滑出状态提示，出结果后再停留 3 秒收回。
-  // 自动刷新同款反馈：宿主开始拉取前先写 refreshTick，客户端据此点亮「更新中」流光，
-  // 出结果后转全绿/全红并 3 秒淡出（最长 25 秒兜底收回）—— 每次更新都看得见。
-  // ---------- 配色（3.5.0）----------
-  // 三个颜色槽：all（统一配色）/ ring（环状进度）/ bar（条状进度）。
-  // 每一处进度条都有三档颜色：正常 / 警告 / 危险；空字符串 = 该档主题默认色。
-  // 统一配色开启时环 / 条共用 colorAll* 那一套；跟随宿主只影响正常档（改用宿主强调色）。
+  // ---------- 配色 ----------
+  // 三个槽（统一 / 环 / 条）× 三档（正常 / 警告 / 危险）；空串使用主题默认色。
+  // colorFollowHost 只影响正常档，由 CSS 变量表达；用户手动选正常档时会取消跟随。
   var COLOR_SLOTS = { all: 'colorAll', ring: 'colorRing', bar: 'colorBar' };
   var COLOR_KIND_SUFFIX = { normal: '', warn: 'Warn', danger: 'Danger' };
   var DEFAULT_SUCCESS = 'var(--dsw-alias-state-success-primary)';
@@ -1591,13 +1388,11 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
   var DEFAULT_DANGER = 'var(--dsw-alias-state-error-primary)';
   var HOST_ACCENT = 'var(--dsw-alias-brand-primary)';
 
-  // 字段名 = 槽位字段 + 档位后缀（colorRing + Warn → colorRingWarn）
   function colorField(slot, kind) {
     return (COLOR_SLOTS[slot] || 'colorAll') + (COLOR_KIND_SUFFIX[kind] || '');
   }
 
-  // 把用户输入的颜色规范化成可安全写进 CSS 的字符串；非法返回 ''。
-  // 支持：#RGB / #RRGGBB / #RRGGBBAA / rgb() / rgba() / hsl() / hsla()
+  // 只接受可安全写进 CSS 的 #hex / rgb(a) / hsl(a)；长度与数值范围均校验，非法返回空串。
   function normalizeColor(raw) {
     if (typeof raw !== 'string') return '';
     var s = raw.trim();
@@ -1625,7 +1420,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     return '';
   }
 
-  // 把任意支持的颜色折算成 #rrggbb（原生取色器只认这种格式）；无法折算返回 ''
+  // 原生 color input 只接受 #rrggbb；转换失败时返回空串。
   function hex6Of(raw) {
     var s = normalizeColor(raw);
     if (!s) return '';
@@ -1642,9 +1437,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     return '#' + to2(m[1]) + to2(m[2]) + to2(m[3]);
   }
 
-  // 取某个槽某个档位当前配置的自定义颜色（'' = 用该档默认色）
-  // · 统一配色开启时环 / 条共用 colorAll* 那一套
-  // · 跟随宿主只影响「正常」档，且由 CSS 变量表达（不写进自定义色）
+  // 统一配色开启时环 / 条共用同一套颜色；正常档跟随宿主时不写自定义色。
   function colorOf(value, slot, kind) {
     if (!value) return '';
     kind = kind || 'normal';
@@ -1657,10 +1450,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     return normalizeColor(value[colorField(slot === 'ring' ? 'ring' : 'bar', kind)]);
   }
 
-  // 把三档配色折算成一组 CSS 变量，写到**各组件根元素**的 inline style 上。
-  // 注意：不能写 :root —— 宿主主题令牌可能定义在 body / #root 等更内层作用域，
-  // 在 :root 上保存 var(--dsw-alias-…) 引用会解析失败（"跟随宿主不生效、仍是绿色"就是这个原因）；
-  // 写在组件根上时 var 引用在宿主令牌作用域内解析，且宿主换主题时自动跟着变。
+  // 配色变量必须写在组件根元素的 inline style 上；写 :root 会因主题令牌作用域解析失败。
   function colorVarStyle(value) {
     var follow = !!value && value.colorFollowHost === true;
     var normalFallback = follow ? HOST_ACCENT : DEFAULT_SUCCESS;
@@ -1674,8 +1464,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     };
   }
 
-  // 单个色点：透明原生取色器盖在圆点上，点一下弹系统取色面板（取色笔 / RGB·HSL·HEX 多格式输入）；
-  // 拖动即生效（150ms 防抖），关掉面板（失焦）立刻落盘；没有额外的「保存」按钮。
+  // 拖动取色时先实时预览，150ms 防抖后持久化；失焦立即提交。
   function ColorDot(props) {
     var timerRef = React.useRef(null);
     var pendingRef = React.useRef(null);
@@ -1692,7 +1481,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       var norm = normalizeColor(raw);
       if (!norm) return;
       pendingRef.current = norm;
-      if (props.onPreview) props.onPreview(norm); // 拖动过程中先实时改 CSS 变量，立刻可见
+      if (props.onPreview) props.onPreview(norm);
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(flush, 150);
     };
@@ -1713,7 +1502,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       }, props.label));
   }
 
-  // 一行三档色点：正常 / 警告 / 危险（点色点即弹原生取色器）
   function ColorControl(props) {
     var t = props.t || tZh;
     var slot = props.slot || 'all';
@@ -1750,6 +1538,8 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       }));
   }
 
+  // ---------- 悬浮窗 ----------
+  // 点击 / 拖动共用 pointer 事件；刷新状态由 refreshRequest、refreshTick、lastUpdated 驱动。
   function UsageFloat(props) {
     var t = props.t || tZh;
     var remote = null;
@@ -1770,12 +1560,10 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var setRefreshMinutes = React.useState(5)[1];
     var tickState = React.useState(0);
     var setTick = tickState[1];
-    // 悬停临时浮层（余额 + 三条精简进度）：hovering 控制显隐，tipUp 决定向上/向下展开
     var hoverState = React.useState(false);
     var hovering = hoverState[0];
     var setHovering = hoverState[1];
-    // 悬停意图：指针离开浮窗后延迟 220ms 再关浮层 —— 浮层与浮窗之间有 8px 间隙，
-    // 期间指针既不在浮窗也不在浮层，立即关闭会让「移到浮层上」根本走不到。
+    // 指针离开后延迟 220ms 收起，留出从胶囊移到 8px 外浮层的时间。
     var hoverTimerRef = React.useRef(null);
     function holdHover() {
       if (hoverTimerRef.current !== null) { clearTimeout(hoverTimerRef.current); hoverTimerRef.current = null; }
@@ -1794,11 +1582,10 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var tipUpState = React.useState(false);
     var tipUp = tipUpState[0];
     var setTipUp = tipUpState[1];
-    // 浮层水平展开方向：true = 右对齐向左展开（浮窗贴近窗口右侧时使用）
     var tipRightState = React.useState(false);
     var tipRight = tipRightState[0];
     var setTipRight = tipRightState[1];
-    var TIP_W = 232; // 与 CSS 中 .ocgu-tip 的 width 保持一致
+    var TIP_W = 232;
 
     var rootRef = React.useRef(null);
     var dragRef = React.useRef(null);
@@ -1810,7 +1597,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var revealRef = React.useRef(null);
     var cardElRef = React.useRef(null);
     var cfgRef = React.useRef(DEFAULT_ANCHORS);
-    // 刷新反馈：跟踪宿主写入的 lastUpdated（出结果）/ refreshRequest（手动触发）/ refreshTick（开始拉取）
     var seenUpdatedRef = React.useRef(null);
     var seenRequestRef = React.useRef(null);
     var seenTickRef = React.useRef(null);
@@ -1819,17 +1605,14 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
 
     var bump = function () { setTick(function (n) { return n + 1; }); };
 
-    // 自动刷新的「更新中」相位：宿主拉取前自增 refreshTick，客户端见到变化就点亮与手动点击
-    // 同一套边框流光；出结果时由 autoReveal 接手（转全绿/全红 + 3 秒淡出）。
     var stopAutoLoading = function () {
       if (loadingTimerRef.current) { clearTimeout(loadingTimerRef.current); loadingTimerRef.current = null; }
     };
     var autoLoading = function () {
-      if (dragRef.current) return; // 拖动中不打扰（与 autoReveal 同规矩）
+      if (dragRef.current) return;
       if (hideTimerRef.current) { clearTimeout(hideTimerRef.current); hideTimerRef.current = null; }
       stopAutoLoading();
       setRefreshState('loading');
-      // 兜底收回：只在仍处于 loading 时归零，别把已经亮起的结果色盖掉
       loadingTimerRef.current = setTimeout(function () {
         loadingTimerRef.current = null;
         setRefreshState(function (prev) { return prev === 'loading' ? 'idle' : prev; });
@@ -1837,7 +1620,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     };
     autoLoadingRef.current = autoLoading;
 
-    // 数据：事件订阅 + 启动阶梯补读 + 30s 稳定轮询（describe 为本地 RPC，不触碰官方接口）
     React.useEffect(function () {
       var alive = true;
       var offRemote = null;
@@ -1848,13 +1630,12 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
         var req = typeof v.refreshRequest === 'number' ? v.refreshRequest : 0;
         var tick = typeof v.refreshTick === 'number' ? v.refreshTick : 0;
         if (seenUpdatedRef.current === null) {
-          // 首次读取只建基线：刷新页面时安静显示，不弹提示
           seenUpdatedRef.current = upd;
           seenRequestRef.current = req;
           seenTickRef.current = tick;
         } else {
-          // lastUpdated 变了 = 刚出结果；refreshTick 变了 = 宿主刚开始拉取（自动刷新也有流光）；
-          // req 变了 = 是我们点击触发的（已由点击流程反馈）
+          // 首读只建立基线；之后 lastUpdated 变化表示结果完成，refreshTick 变化表示新一轮开始。
+          // 手动刷新由点击流程反馈；缺少任意一把 Key 时，完成后的自动结果色不弹出。
           var updChanged = !!upd && upd !== seenUpdatedRef.current;
           var tickChanged = tick !== seenTickRef.current;
           var manual = req !== seenRequestRef.current;
@@ -1862,8 +1643,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
           seenRequestRef.current = req;
           seenTickRef.current = tick;
           if (updChanged) {
-            // 「开始」与「结果」两次异步读可能并进同一份快照：此时按结果优先，不进流光
-            // 未配置 Key 时的重试阶梯会连续刷新，不重复弹提示打扰
             var keyGone = v.keyStatus === 'missing' || v.balanceKeyStatus === 'missing';
             if (!manual && !keyGone && autoRevealRef.current) {
               autoRevealRef.current(!!(v.usageError || v.balanceError));
@@ -1883,7 +1662,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
           readNs(currentRemote()).then(applyView).catch(function () {});
         });
       }
-      // 启动快速补读：宿主可能在组合后期才解析到 Key，按阶梯重读直到拿到快照
+      // 启动阶段按阶梯补读，之后每 30 秒轮询；每次都经 getRemote 取当前实例，避免服务热更新后持有旧 RPC。
       var ladder = [2000, 5000, 10000, 20000, 40000];
       var ladderTimer = null;
       var readCatchUp = function () {
@@ -1897,7 +1676,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
           var ready = v.keyStatus !== 'missing' && v.keyStatus !== 'loading' && !!v.lastUpdated;
           if (!ready) retryLater();
         }).catch(function () {
-          // 页面刚加载时 RPC 可能尚未就绪：失败不能吞掉后停摆
           retryLater();
         });
       };
@@ -1922,12 +1700,10 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       widgetOffsetY: typeof value.widgetOffsetY === 'number' ? value.widgetOffsetY : DEFAULT_ANCHORS.widgetOffsetY
     };
 
-    // 位置声明式解析：配置、提示滑出/收回、视口与卡片尺寸任一变化都重算（无依赖数组 =
-    // 每次渲染都重算；开销仅一次 rect 读取 + 两次样式写入）
     React.useLayoutEffect(function () {
       var node = rootRef.current;
       if (!node) return;
-      if (dragRef.current) return; // 拖动中由 pointermove 直接控制，勿覆盖
+      if (dragRef.current) return;
       var p = resolvePos(cfgRef.current, findComposerCard(), node);
       node.style.left = p.x + 'px';
       node.style.top = p.y + 'px';
@@ -1935,7 +1711,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       node.style.bottom = 'auto';
     });
 
-    // 视口尺寸 / 输入框卡片尺寸变化 → 重算（右侧栏开合、对话宽度调整都会改卡片宽度）
     React.useEffect(function () {
       var onResize = function () { bump(); };
       window.addEventListener('resize', onResize);
@@ -1945,17 +1720,17 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
           var el = document.querySelector('[data-composer-card]');
           if (el && el !== cardElRef.current) {
             cardElRef.current = el;
-            try { ro.disconnect(); ro.observe(el); } catch (e) { /* 忽略 */ }
+            try { ro.disconnect(); ro.observe(el); } catch (e) {  }
           }
           bump();
         });
         var initial = document.querySelector('[data-composer-card]');
         cardElRef.current = initial || null;
-        try { ro.observe(initial || document.body); } catch (e) { /* 忽略 */ }
+        try { ro.observe(initial || document.body); } catch (e) {  }
       }
       return function () {
         window.removeEventListener('resize', onResize);
-        if (ro) { try { ro.disconnect(); } catch (e) { /* 忽略 */ } }
+        if (ro) { try { ro.disconnect(); } catch (e) {  } }
       };
     }, []);
 
@@ -1968,12 +1743,10 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     }, []);
 
     var refresh = function () {
-      // 防连点只拦「手动刷新还在飞」这一种情况：自动刷新的流光期间也必须能点
-      // （按 refreshState==='loading' 拦会把流光那 1~2 秒里的点击一起吞掉）
+      // 防连点只拦手动刷新仍在途；自动刷新的 loading 流光期间仍可点。
+      // watchdog 晚于 requestRefresh 的 20 秒上限，极端挂起时也能解锁。
       if (manualBusyRef.current) return;
       manualBusyRef.current = true;
-      // 看门狗：宿主 settings.update 若既不 resolve 也不 reject（极端挂起），等过刷新等待窗口再解锁，
-      // 否则「手动刷新」会永久点不动；不能早于 requestRefresh 的 20 秒等待上限。
       var busyWatchdog = setTimeout(function () { manualBusyRef.current = false; }, 22000);
       stopAutoLoading();
       if (revertRef.current) { clearTimeout(revertRef.current); revertRef.current = null; }
@@ -1991,7 +1764,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
           manualBusyRef.current = false;
           stopAutoLoading();
           setRefreshState(ok ? 'ok' : 'error');
-          // 全绿（或全红）后再停留 3 秒淡出（刷新耗时不计入，慢网络下也一定看得到结果）
           if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
           hideTimerRef.current = setTimeout(function () {
             setRefreshState('idle');
@@ -2000,17 +1772,14 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       });
     };
 
-    // 点击：亮起边框光芒（loading 态）+ 立即刷新。重复点击会重新计时并再刷一次。
     var reveal = function () {
       if (hideTimerRef.current) { clearTimeout(hideTimerRef.current); hideTimerRef.current = null; }
       refresh();
     };
     revealRef.current = reveal;
 
-    // 宿主刷新出结果后的可见反馈：先由 refreshTick 点亮「更新中」流光（见 autoLoading），
-    // 这里接手收尾 —— 全绿（或全红）+ 3 秒淡出。
     var autoReveal = function (failed) {
-      if (dragRef.current) return; // 拖动中不打扰
+      if (dragRef.current) return;
       stopAutoLoading();
       if (hideTimerRef.current) { clearTimeout(hideTimerRef.current); hideTimerRef.current = null; }
       setRefreshState(failed ? 'error' : 'ok');
@@ -2020,8 +1789,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     };
     autoRevealRef.current = autoReveal;
 
-    // 拖动：pointerdown 记起点，document 级 move/up 区分「拖动」与「点击」。
-    // 拖动过程直接写 DOM 样式（零重渲染零 RPC），落点才判定锚线并持久化一次。
     React.useEffect(function () {
       var onMove = function (e) {
         var d = dragRef.current;
@@ -2050,7 +1817,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
         if (d.moved) {
           if (node) node.setAttribute('data-dragging', 'false');
           if (!node) return;
-          // 落点只按视口锚线记账：松手即最终位置，不会被输入框卡片的变化反算走
           var anchors = pickViewAnchors(
             node.getBoundingClientRect(),
             window.innerWidth || 0,
@@ -2062,9 +1828,9 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
           });
           return;
         }
-        // 未位移 = 点击：滑出提示并立即刷新
         if (revealRef.current) revealRef.current();
       };
+      // 拖动直接在 pointermove 改 DOM，松手才写锚点；位移不足 4px 视为点击刷新。
       document.addEventListener('pointermove', onMove);
       document.addEventListener('pointerup', onUp);
       document.addEventListener('pointercancel', onUp);
@@ -2098,15 +1864,11 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       if (e.preventDefault) e.preventDefault();
     };
 
-    // 更新反馈 = 绝对定位的光轨层（不占布局），phase 直接取自 refreshState。
-    // 单行内容：余额 + 分隔线 + 三组迷你圆环 —— 长宽恒定，任何状态下都不改变尺寸。
     var children = [
-      // 反馈层：结果相位的极轻内壁染色（边框闪烁由 .ocgu-float[data-state] 的动画负责）
       React.createElement('span', {
         key: 'glow', className: 'ocgu-glow', 'data-phase': refreshState, 'aria-hidden': 'true'
       })
     ];
-    // 余额可关（设置页复选框）：关掉后连同分隔线一起去掉，浮窗自动变窄（光轨几何跟着 ResizeObserver 重算）
     var minimal = value.minimalMode === true;
     if (!minimal && value.showBalance !== false) {
       children.push(
@@ -2120,12 +1882,9 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var mode = modeOf(value);
     if (!minimal) WINDOWS.forEach(function (w) {
       var win = windowOf(usage, w.key);
-      // 该窗口是否真有数据（宿主对缺失窗口给的是 status/resetsAt 皆空）
       var winHas = hasData && !!(win.status || win.resetsAt);
-      // 弧长与环心数字按当前口径（剩余口径：满剩余 = 整圈，越用越短）
       var d = dispOf(win.percent, mode);
       var left = d.value;
-      // 环心显示百分比（环外不再单列 R/W/M 标签，三颗环紧挨着，浮窗更短）
       children.push(React.createElement('span', {
         key: w.key, className: 'ocgu-mini-group', title: t('float.groupTitle', { win: winName(w, t), mini: w.mini })
       },
@@ -2140,7 +1899,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
         },
           React.createElement('svg', { viewBox: '0 0 ' + RING_BOX + ' ' + RING_BOX, 'aria-hidden': 'true', focusable: 'false' },
             React.createElement('circle', { className: 'ocgu-mini-ring-track', cx: RING_MID, cy: RING_MID, r: RING_R }),
-            // 只旋转图形组（-90° 让进度从 12 点起走），环心文字保持正立
             React.createElement('g', { transform: 'rotate(-90 ' + RING_MID + ' ' + RING_MID + ')' },
               React.createElement('circle', {
                 className: 'ocgu-mini-ring-arc', cx: RING_MID, cy: RING_MID, r: RING_R,
@@ -2152,7 +1910,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
           React.createElement('span', { key: 'v' + (winHas ? left : '-'), className: 'ocgu-mini-ring-val' }, winHas ? left : '--'))));
     });
 
-    // 极简模式：三环嵌套（外 M / 中 W / 内 R），只比常规三环略大；余额取整后显示在环旁
     if (minimal) {
       if (value.showBalance !== false) {
         children.push(
@@ -2163,7 +1920,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
           React.createElement('span', { key: 'sep', className: 'ocgu-sep' }));
       }
       var NEST = 26, NC = NEST / 2;
-      // 外 / 中 / 内 三环的窗口由设置页「三环显示数据」决定（默认 外 M / 中 W / 内 R）
       var NEST_RADII = { outer: 11.5, middle: 7.5, inner: 3.5 };
       var ringMap = ringKeysOf(value);
       var NEST_RINGS = RING_ROLES.map(function (role) {
@@ -2197,15 +1953,12 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       }, nestKids)));
     }
 
-    // 悬停浮层取代了原来的长 title（刷新间隔、更新时间、用法说明都在设置页）；只有「缺 Key / 出错」
-    // 才保留原生提示 —— 那是需要立刻看到的可读错误。
     var title = missingKey
       ? t('float.noKey')
       : (value.usageError || value.balanceError)
         ? t('float.failed', { err: value.usageError || value.balanceError })
         : '';
 
-    // 悬停临时浮层：余额 + 三条精简进度（口径跟随设置，详情在设置页）
     if (hovering) {
       var tipRows = WINDOWS.map(function (w) {
         var tw = windowOf(usage, w.key);
@@ -2218,11 +1971,9 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
                 className: 'ocgu-tip-fill', 'data-level': twHas ? td.level : 'empty',
                 style: { width: (twHas ? td.value : 0) + '%', '--ocgu-pct': Math.max(1, twHas ? td.value : 1) }
               })),
-            // 圆形数字钮：贴住进度当前位置，保留 % 号（无数据时不出现）
             twHas ? React.createElement('span', {
               className: 'ocgu-tip-knob', 'data-level': td.level, style: { left: td.value + '%' }
             }, td.value + '%') : null),
-          // 窗口名与重置倒计时同一行：名字左对齐、倒计时右对齐（不再占左侧字母列）
           React.createElement('div', { className: 'ocgu-tip-meta' },
             React.createElement('span', { className: 'ocgu-tip-win' }, t('win.' + w.key)),
             React.createElement('span', { className: 'ocgu-tip-cd' }, fmtCountdown(tw.resetsAt, t, w.key) || t('cd.unknown'))));
@@ -2231,24 +1982,19 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       var tipPace = paceOf(usage);
       var tipBalText = curBalanceText(value, t);
       var tipErrs = fetchErrors(value, t);
-      // 悬停浮层里各段都可关：全不勾选则只留进度条（分隔线也一起去掉）
       var tipShowBal = value.tipShowBalance !== false;
       var tipShowQuota = value.tipShowQuota !== false;
       var tipShowPace = value.tipShowPace !== false;
       children.push(React.createElement('div', {
         key: 'tip', className: 'ocgu-tip', 'data-pos': tipUp ? 'up' : 'down', 'data-align': tipRight ? 'right' : 'left',
-        // 与浮窗同相位（loading/ok/error）：刷新时浮层边框与浮窗同步闪烁；鼠标进入浮层续命
         'data-state': refreshState,
         onMouseEnter: holdHover,
         onMouseLeave: releaseHover
       },
-        // 余额行与下面「配额剩余」行用**完全相同**的类（字号/字重/颜色逐项一致），避免看起来不一致
-        // ① 账户余额：独占一栏（下方跟一条分割线）；标签常规字重，金额加粗并右对齐
         tipShowBal ? React.createElement('div', { className: 'ocgu-tip-bal ocgu-quota-h' },
           React.createElement('span', { className: 'ocgu-tip-lb' }, t('tip.balanceLabel')),
           React.createElement('span', { className: 'ocgu-tip-amt' }, tipBalText)) : null,
         tipShowBal ? React.createElement('div', { className: 'ocgu-tip-sep' }) : null,
-        // ② 配额剩余：标题行金额留空，下面每个选中的参考模型一行（左名称、右剩余）
         tipShowQuota ? React.createElement('div', { className: 'ocgu-quota', title: quotaSrcHint(value, t) },
           React.createElement('div', { className: 'ocgu-tip-bal ocgu-quota-h' },
             React.createElement('span', { className: 'ocgu-tip-lb' }, t('quota.tipLeftLabel'))),
@@ -2259,29 +2005,24 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
                 React.createElement('span', { className: 'ocgu-quota-val' }, row.left));
             })
             : React.createElement('div', { className: 'ocgu-hint', style: { fontSize: '10px' } }, t('quota.loading'))) : null,
-        // 只有「配额剩余」这一段存在时，进度条上方才需要第二条分割线；
-        // 仅显示余额时，余额自己那条分隔线已经够了（否则两条会叠在一起）。
         tipShowQuota ? React.createElement('div', { className: 'ocgu-tip-sep' }) : null,
-        // 三条用量进度条：加一行与余额 / 配额同款的模块标题
         React.createElement('div', { key: 'usageTitle', className: 'ocgu-tip-bal ocgu-quota-h' },
           React.createElement('span', { className: 'ocgu-tip-lb' }, t('usage.barsTitle'))),
         tipRows,
-        // 走势图是独立板块：先统一分割线，再放图表（关闭走势图时分割线也不渲染）
         tipShowPace && tipPace ? React.createElement('div', { key: 'paceSep', className: 'ocgu-tip-sep' }) : null,
         tipShowPace && tipPace ? React.createElement(PaceChart, { key: 'pace', pace: tipPace, t: t, compact: true }) : null,
-        // 抓取失败点名报错：浮层最底部（明确是 OCG 用量 / 余额 / 汇率 / 模型表哪一项）
         tipErrs.length ? React.createElement('div', {
           className: 'ocgu-errline', role: 'status', 'aria-live': 'polite'
         }, t('err.prefix') + tipErrs.join(isZhLocale(t) ? '、' : ', ')) : null));
     }
 
+    // 配色变量和整体缩放都挂在根节点，覆盖胶囊与悬停浮层；不修改内部尺寸。
     var pillScale = scaleOf(value);
     var floatStyle = colorVarStyle(value);
     if (pillScale !== 1) { floatStyle.transform = 'scale(' + pillScale + ')'; floatStyle.transformOrigin = 'top left'; }
     return React.createElement('div', {
       ref: rootRef,
       className: 'ocgu-float',
-      // 配色变量写在本根节点上（浮窗 + 悬停浮层共用），并叠整体等比缩放（原点固定左上）
       style: floatStyle,
       'data-scale': String(pillScale),
       'data-state': refreshState,
@@ -2293,9 +2034,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
         var el = rootRef.current;
         if (el && typeof el.getBoundingClientRect === 'function') {
           var r = el.getBoundingClientRect();
-          // 贴近视口底部时向上展开，避免浮层被裁掉
           setTipUp(r.bottom + 140 > (window.innerHeight || 0));
-          // 浮层默认从浮窗左缘向右铺开；右侧放不下 232px 时改为右对齐向左铺开
           setTipRight(r.left + TIP_W + 8 > (window.innerWidth || 0));
         }
         holdHover();
@@ -2304,10 +2043,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     }, children);
   }
 
-  // ---------- 侧栏入口（main 面板 + sidebar.panellist 行） ----------
-  // 与 dshmarket 同样的官方契约：main 面板承载整页内容，sidebar.panellist 提供侧栏行；
-  // 设置对话框的打开状态属于宿主私有，无法程序化跳转，因此这里用「整页」这一唯一官方入口。
-  // 与设置菜单里的导航标记同一字形（NAV_MASK）：缺口环 + 中心点，16×16 原生尺寸，currentColor 着色
+  // ---------- 侧栏与设置页 ----------
   function SidebarLogo(props) {
     var size = (props && props.size) || 16;
     return React.createElement('svg', {
@@ -2320,21 +2056,10 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       }),
       React.createElement('circle', { cx: 8, cy: 8, r: 1.8, fill: 'currentColor' }));
   }
-  // 整页面板：外层给页面留白与最大宽度，内部直接复用设置页组件（同一套 UI、零重复实现）
   function SidebarPage(props) {
-    // 不再自己画标题：设置页内部已有「标题 + ⓘ + 版本号」那一行（在设置对话框里由宿主提供，
-    // 独立成页时同样由它自己渲染），这里重复画就是双层标题。
     return React.createElement('div', { className: 'ocgu-page' }, React.createElement(SettingsPage, props));
   }
-  // ---------- 设置页（settings.section，菜单名「OCG 余量查询」） ----------
-  // 两种布局：
-  // · row（默认，左右）：标题 + 短注释在左，控件在右 —— 注释一两行放得下时用（自动刷新 / 悬浮窗 / 浮窗位置）
-  // · stack（上下）：标题 + 注释在上，控件在下 —— 注释较长或控件较多时用（两把 API Key：徽章 + 输入框 + 保存 + 清空）
-  // 提示语气由调用方显式给出（say(id, text, tone)），不再靠关键词猜 —— 中英双语下都准确
   function FieldRow(props) {
-    // 左侧 = 标题(+徽章 +结果提示) / 描述 的紧凑块；右侧 = 控件贴右；整行 align-items:center 垂直居中对齐。
-    // 提示放在**标题行**里（徽章之后）：标题行高度由标题(19.5px)/徽章(24px)决定，提示只有 18px，
-    // 所以出现与消失既不改变行高，也不挤占控件宽度 → 真正零位移（放右侧组会挤窄块布局的输入框）。
     var msg = props.msg
       ? React.createElement('span', {
         className: 'ocgu-msg', 'data-tone': props.tone || '',
@@ -2360,21 +2085,18 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
         }, props.control)));
   }
 
-  // ---------- 本期订阅预计用量走势图（3.6.0）----------
-  // 纯 SVG 折线 + 绝对定位的日期/百分比标签：横轴按百分比定位，容器多宽都能自适应；
-  // 纵轴按「100% 至少占满」取整（预计 >100% 时自动放大留白），100% 画虚线。
-  // 设置页版本支持悬停：鼠标滑过预计段时按「天」显示预估浮窗（浮窗里的紧凑版不启用，避免浮层套浮层）。
   var WD_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   var WD_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   function fmtTipDate(d, t) {
     if (isZhLocale(t)) return fmtMonthDay(d, t) + ' ' + WD_ZH[d.getDay()];
     return WD_EN[d.getDay()] + ', ' + fmtMonthDay(d, t);
   }
+  // 只读当前快照，不额外请求历史：按已用百分比 / 已过周期比例直线外推。
+  // 按天吸附悬停只在设置页版本启用；浮层紧凑版不启用，避免浮层套浮层。
   function PaceChart(props) {
     var hoverState = React.useState(null);
     var hover = hoverState[0], setHover = hoverState[1];
     var plotRef = React.useRef(null);
-    // 右侧百分比列的宽度按标签实测宽度动态给（文字宽 + 14px 间距），不再固定让出 38px
     var paceRef = React.useRef(null);
     var sideWState = React.useState(0);
     var sideW = sideWState[0], setSideW = sideWState[1];
@@ -2383,23 +2105,18 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
     var compact = !!props.compact;
     if (!pace || pace.forecast === null) return null;
     var H = compact ? 58 : 84;
-    // 纵轴固定 0~100：超额的延长线打到 100% 虚线就停止，不再自动放大纵轴
     var maxY = 100;
     var yOf = function (pct) { return Math.round((H - (Math.min(pct, maxY) / maxY) * H) * 10) / 10; };
     var xT = Math.max(0, Math.min(100, pace.frac * 100));
     var xTs = Number(xT.toFixed(2));
-    // 预计段终点：正常情况 = 最右侧（续费日）；超额情况 = 与 100% 虚线的交点
     var xE = Math.max(xTs, Number((pace.xEnd * 100).toFixed(2)));
     var yU = yOf(pace.used), yF = yOf(pace.forecast), y100 = yOf(100);
-    // 预计段虚线：按路径长度的 4.5% / 4.5% 现算 dash，容器多宽、图多小都保持同样的虚线比例；
-    // gap 必须大于 stroke-width(1.6)，否则圆头/平头都会糊成实线。
     var fcLen = Math.sqrt(Math.pow(xE - xTs, 2) + Math.pow(yF - yU, 2));
     var fcLit = Math.max(1.8, Number((fcLen * 0.045).toFixed(2)));
     var fcDash = fcLit + ' ' + fcLit;
     var aria = pace.overshoot
       ? t('pace.ariaOver', { used: Math.round(pace.used), date: fmtMonthDay(pace.labelDate, t) })
       : t('pace.aria', { used: Math.round(pace.used), pct: pace.forecast });
-    // 日均增长（%/天）：官方浮窗的「Daily average」，按已用百分比 / 已过天数算
     var elapsedDays = Math.max(0.05, (pace.now - pace.start.getTime()) / 86400000);
     var dayRate = pace.used / elapsedDays;
     var interactive = !compact && props.interactive !== false;
@@ -2408,11 +2125,10 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       var r = plotRef.current.getBoundingClientRect();
       if (!r.width) return;
       var fx = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-      // 实际段（今天及以前）不弹浮窗；超额时 100% 之后没有延长线，也不弹
       if (fx <= pace.frac + 0.004 || fx > pace.xEnd - 0.004) { if (hover) setHover(null); return; }
       var raw = pace.start.getTime() + fx * (pace.end.getTime() - pace.start.getTime());
       var d = new Date(raw);
-      d.setHours(12, 0, 0, 0); // 按天吸附，避免鼠标轻微移动就重算
+      d.setHours(12, 0, 0, 0);
       var dayKey = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
       if (hover && hover.dayKey === dayKey) return;
       var days = (d.getTime() - pace.start.getTime()) / 86400000;
@@ -2423,7 +2139,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       setHover({ dayKey: dayKey, date: d, xPct: Math.max(pace.frac * 100, Math.min(pace.xEnd * 100, fxSnap * 100)), total: total });
     };
     var onLeave = function () { if (hover) setHover(null); };
-    // 右侧百分比列：宽度按标签实测宽度 + 14px 间距动态给，避免固定让出一大截空白
     React.useLayoutEffect(function () {
       var el = paceRef.current;
       if (!el) return;
@@ -2432,7 +2147,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
       var w = Math.ceil(v.getBoundingClientRect().width) + 14;
       if (w !== sideW) setSideW(w);
     });
-    // 悬停浮窗位置：默认贴在折线点上方，贴顶时翻到点下方；水平夹在两端留边
     var tipStyle = null, tipHy = 0, tipLeft = 0;
     if (hover) {
       var hy = yOf(hover.total);
@@ -2461,17 +2175,12 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
         className: 'ocgu-pace-line', 'data-kind': 'forecast', style: { strokeDasharray: fcDash },
         points: xTs + ',' + yU + ' ' + xE + ',' + yF
       }));
-    // 端点标签：
-    // · 设置页（非紧凑）：预计 <100% 时把百分比放进图表右侧预留列；超额时把耗尽日期放进图表上方预留行。
-    // · 悬停浮层（紧凑）：宽度不够，沿用图内贴着端点的排法。
     var fcLabelText = pace.overshoot ? fmtMonthDay(pace.labelDate, t) : pace.forecast + '%';
     var topRow = null, sideCol = null;
     if (pace.overshoot) {
-      // 超额：耗尽日期放在图表上方预留行
       topRow = React.createElement('div', { className: 'ocgu-pace-toprow' },
         React.createElement('span', { className: 'ocgu-pace-topdate', style: { left: xE + '%' } }, fcLabelText));
     } else {
-      // 正常：百分比放在图表右侧预留列（宽度按文字实测，避免多让空白）
       sideCol = React.createElement('div', {
         className: 'ocgu-pace-side', style: { height: H + 'px', width: (sideW || 30) + 'px' }
       },
@@ -2504,7 +2213,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
           React.createElement('span', { className: 'ocgu-pace-today', style: { left: xTs + '%' } }),
           React.createElement('span', { className: 'ocgu-pace-dot', 'data-kind': 'actual', style: { left: xTs + '%', top: yU + 'px' } }),
           React.createElement('span', { className: 'ocgu-pace-dot', 'data-kind': 'forecast', style: { left: xE + '%', top: yF + 'px' } }),
-          // 悬停：竖向参考线 + 折线上的圆点 + 按天预估浮窗
           hover ? React.createElement('span', { className: 'ocgu-pace-hoverline', style: { left: hover.xPct + '%' } }) : null,
           hover ? React.createElement('span', { className: 'ocgu-pace-hoverdot', style: { left: hover.xPct + '%', top: yOf(hover.total) + 'px' } }) : null,
           hover ? React.createElement('div', { className: 'ocgu-pace-tip', style: tipStyle, role: 'status', 'aria-live': 'polite' },
@@ -2521,7 +2229,6 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
         className: 'ocgu-pace-axis',
         style: sideCol ? { marginRight: (sideW || 30) + 'px' } : undefined
       },
-        // 横轴只保留期初 / 期末两个日期（今天已有竖虚线标记，不再重复占位）
         React.createElement('span', { className: 'ocgu-pace-date', style: { left: 0 } }, fmtMonthDay(pace.start, t)),
         React.createElement('span', { className: 'ocgu-pace-date', style: { right: 0 } }, fmtMonthDay(pace.end, t))));
   }
@@ -2529,11 +2236,8 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
   function UsageRow(props) {
     var win = props.win;
     var t = props.t || tZh;
-    // 无数据的窗口不显示百分比：宿主对缺失窗口给的是 status/resetsAt 皆空，
-    // 若按当前口径硬算会得到误导性的 100%
     var winHas = !!(win.status || win.resetsAt);
     var d = dispOf(win.percent, props.mode);
-    // 重置倒计时放在标题行、百分比左侧（不独占一行）
     return React.createElement('div', { className: 'ocgu-row', style: { marginBottom: '10px' } },
       React.createElement('div', { className: 'ocgu-row-top' },
         React.createElement('span', { className: 'ocgu-row-label' }, props.label),
@@ -2544,11 +2248,7 @@ window.__ModuleLoader__.load({ id: '@verneuil/dsh-opencode-go-usage', factory: (
         React.createElement('div', { className: 'ocgu-row-fill ocgu-fill', 'data-level': winHas ? d.level : 'empty', style: { width: (winHas ? d.value : 0) + '%', '--ocgu-pct': Math.max(1, winHas ? d.value : 1) } })));
   }
 
-  
-// ── 通用分段控件 <Seg> ──────────────────────────────────────────────
-// 所有 .ocgu-seg 共用：内部渲染一块绝对定位的滑块 .ocgu-seg-ind，
-// 用 getBoundingClientRect 量选中项的位置/宽度后写 transform/width（CSS 负责过渡）；
-// value 变化、尺寸变化、字体加载完成时都会重新测量。
+// 共用滑块：getBoundingClientRect 测量选中项后写 transform / width；值、尺寸、字体变化时重测。
 var Seg = function (props) {
   var segRef = React.useRef(null);
   var indRef = React.useRef(null);
@@ -2574,7 +2274,7 @@ var Seg = function (props) {
       Array.prototype.forEach.call(seg.querySelectorAll('button'), function (b) { ro.observe(b); });
     }
     window.addEventListener('resize', place);
-    try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(place).catch(function () {}); } catch (e) { /* 老内核没有 fonts API */ }
+    try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(place).catch(function () {}); } catch (e) {  }
     return function () {
       window.removeEventListener('resize', place);
       if (ro) ro.disconnect();
@@ -2592,6 +2292,7 @@ var Seg = function (props) {
     props.children);
 };
 
+// 设置菜单、侧栏整页和 Bundle 设置页签共用此组件；embedded=true 时隐藏外层标题。
 function SettingsPage(props) {
     var remote = null;
     try { if (typeof props.getRemote === 'function') remote = props.getRemote(); } catch (e) { remote = null; }
@@ -2611,7 +2312,6 @@ function SettingsPage(props) {
     var loading = loadState[0];
     var setLoading = loadState[1];
     var dsKeyState = React.useState('');
-    // 下拉多选（悬停浮层余额数据 / 参考模型）：点击其范围之外自动收起（点面板内的复选框不收起）
     var ddRef = React.useRef(null);
     var quotaDdRef = React.useRef(null);
     React.useEffect(function () {
@@ -2632,20 +2332,15 @@ function SettingsPage(props) {
     var rminState = React.useState('');
     var refreshDraft = rminState[0];
     var setRefreshDraft = rminState[1];
-    // 每个操作行各自一条提示（键 = 行 id）：谁被操作，提示就出现在谁那里（不集中堆到页面顶部）；
-    // 3 秒后自动消失（期间若又来新提示则重新计时，旧定时器只清掉自己那条）
     var msgState = React.useState({});
     var msgs = msgState[0];
     var setMsgs = msgState[1];
     var msgTimers = React.useRef({});
-    // 配置导出 / 导入
     var fileRef = React.useRef(null);
     var exportState = React.useState(false);
     var exportOpen = exportState[0];
     var setExportOpen = exportState[1];
     var say = function (id, text, tone) {
-      // 提示按 { text, tone } 存：语气由调用方显式给出，不再靠中文关键词猜
-      //（否则英文提示匹配不上 /失败|超时|…/，会被当成「成功绿」）
       var entry = { text: text, tone: tone || '' };
       setMsgs(function (prev) {
         var next = {};
@@ -2657,7 +2352,7 @@ function SettingsPage(props) {
       msgTimers.current[id] = setTimeout(function () {
         msgTimers.current[id] = null;
         setMsgs(function (prev) {
-          if (prev[id] !== entry) return prev; // 期间被新提示替换过 → 不动它
+          if (prev[id] !== entry) return prev;
           var next = {};
           for (var k in prev) { if (Object.prototype.hasOwnProperty.call(prev, k) && k !== id) next[k] = prev[k]; }
           return next;
@@ -2698,7 +2393,6 @@ function SettingsPage(props) {
         clearInterval(iv);
         clearInterval(cd);
         if (offRemote) offRemote();
-        // 行内提示的自动消失定时器一并清掉（切页/卸载后不该再 setState）
         for (var k in msgTimers.current) {
           if (Object.prototype.hasOwnProperty.call(msgTimers.current, k) && msgTimers.current[k]) {
             clearTimeout(msgTimers.current[k]);
@@ -2718,8 +2412,6 @@ function SettingsPage(props) {
       if (v.refreshMinutes) setRefreshDraft(String(v.refreshMinutes));
     };
 
-    // ---------- 配色（3.5.0）----------
-    // 三档颜色（正常 / 警告 / 危险）× 统一或分离两处 + 恢复默认 / 跟随宿主 + 四态实时预览
     var toggleColorUnified = function () {
       updateNs(remote, viewRef.current, { colorUnified: !(value.colorUnified !== false) }, function (err, nv) {
         if (err || !nv) { say('colorUnified', t('msg.saveFailed', { err: err || t('msg.unknownErr') }), 'error'); return; }
@@ -2727,7 +2419,6 @@ function SettingsPage(props) {
         say('colorUnified', nsValue(nv).colorUnified !== false ? t('msg.colorUnifiedOn') : t('msg.colorUnifiedOff'));
       });
     };
-    // 写入某一槽某一档颜色；手动改「正常」档时自动取消「跟随宿主」（用户自定义优先）
     var commitColor = function (slot, kind, color) {
       var patch = {};
       patch[colorField(slot, kind)] = color;
@@ -2738,7 +2429,6 @@ function SettingsPage(props) {
         say('color', t('msg.colorSet'));
       });
     };
-    // 恢复默认配色：三档 × 两处全部清空（回到主题默认绿 / 橙 / 红），并取消跟随宿主
     var resetColor = function () {
       var patch = { colorFollowHost: false };
       var keys = ['colorAll', 'colorAllWarn', 'colorAllDanger', 'colorRing', 'colorRingWarn', 'colorRingDanger', 'colorBar', 'colorBarWarn', 'colorBarDanger'];
@@ -2749,7 +2439,6 @@ function SettingsPage(props) {
         say('colorOps', t('msg.colorReset'));
       });
     };
-    // 跟随宿主配色：正常档改用宿主强调色（随主题实时变化）；警告 / 危险不变；手动改正常档会自动退出跟随
     var toggleFollowHost = function () {
       var next = !(value.colorFollowHost === true);
       updateNs(remote, viewRef.current, { colorFollowHost: next }, function (err, nv) {
@@ -2772,10 +2461,6 @@ function SettingsPage(props) {
         })]
       });
     };
-    // 四态实时预览：极简三环 / 非极简三环 / 条状进度 / 预计用量走势（只用演示数据，不读真实用量）。
-    // 四种形态都**同时显示正常 / 警告 / 危险三档**，方便一眼核对配色；预览里不显示金额（只示意颜色）。
-    // 演示数据映射：5 小时 = 危险、本周 = 警告、本月 = 正常；数值跟随当前「已使用 / 剩余」口径
-    // （已使用 96 / 88 / 42，剩余 4 / 12 / 58）。
     var colorPreview = function () {
       var pmode = modeOf(value);
       var DEMO_USED = { rolling: 96, weekly: 88, monthly: 42 };
@@ -2801,7 +2486,6 @@ function SettingsPage(props) {
             x: 12, y: 12, textAnchor: 'middle', dominantBaseline: 'central'
           }, String(pct)));
       };
-      // 极简模式：三环各显示哪个窗口由用户「三环显示数据」决定，颜色按该窗口在演示数据里的档位取
       var ringMap = ringKeysOf(value);
       var NEST_RADII = { outer: 11.5, middle: 7.5, inner: 3.5 };
       var nestKids = [];
@@ -2827,7 +2511,6 @@ function SettingsPage(props) {
             style: { width: pctOf(w.key) + '%' }
           }));
       });
-      // 走势图预览：固定演示几何（已用 48%、今天在 58%、预计 83%），只示意两段颜色
       var cprevPace = function () {
         var PH = 54, pxT = 58, pyU = 28.1, pyF = 9.2;
         return React.createElement('div', { className: 'ocgu-cprev-pace' },
@@ -2851,12 +2534,9 @@ function SettingsPage(props) {
           React.createElement('span', { className: 'ocgu-cprev-pace-dot', style: { left: pxT + '%', top: pyU + 'px' } }),
           React.createElement('span', { className: 'ocgu-cprev-pace-dot', 'data-kind': 'forecast', style: { left: '100%', top: pyF + 'px' } }));
       };
-      // 顺序：极简模式 → 非极简浮窗 → 条状进度 → 预计用量走势；四个图各自包在等高 figure 里，水平中线严格对齐。
-      // 预览不再显示金额（极简 / 非极简只留环），因此这里也不做人民币 / 美元换算。
       return React.createElement('div', { className: 'ocgu-cprev' },
         React.createElement('div', { key: 'minimal', className: 'ocgu-cprev-item' },
           React.createElement('div', { className: 'ocgu-cprev-figure' },
-            // 极简模式在真实浮窗里没有外框：只有三环嵌套直接浮在胶囊里，这里同样不加卡片底 / 边框
             React.createElement('div', { className: 'ocgu-cprev-inline' },
               React.createElement('svg', {
                 width: '30', height: '30', viewBox: '0 0 26 26', 'aria-hidden': 'true', focusable: 'false'
@@ -2893,11 +2573,11 @@ function SettingsPage(props) {
       });
     };
 
+    // Key 长度护栏：防止误粘贴整段文本把配置撑大。
     var saveKey = function (which) {
       var rowId = which === 'ds' ? 'dsKey' : 'ocgKey';
       var draft = (which === 'ds' ? dsKeyDraft : ocgKeyDraft).trim();
       if (!draft) { say(rowId, t('msg.needKey'), 'error'); return; }
-      // 长度护栏：API Key 不会有 512 字符以上，防止误粘贴整段文本把配置撑大
       if (draft.length > 512) { say(rowId, t('msg.keyTooLong'), 'error'); return; }
       var patch = which === 'ds' ? { deepseekApiKey: draft } : { apiKey: draft };
       updateNs(remote, viewRef.current, patch, function (err, nv) {
@@ -2935,13 +2615,10 @@ function SettingsPage(props) {
       });
     };
 
-    // 浮窗上是否显示 DeepSeek 余额（关掉后只留 OCG 三组环，浮窗变窄）
-    // 侧栏入口：开关只控制「侧栏那一行」是否注册；主面板（main）常驻，隐藏行时不影响。
-    // 注意：侧栏行的注册状态不跟配置自动联动，**任何改动 sidebarEntry 的路径都必须调用 syncSidebarRow**，
-    // 否则「导入配置把开关打开」之后侧栏行不会出现，要手动开关一次才生效（3.4.0 修的就是这个）。
+    // sidebarEntry 只在运行时注册 / 注销侧栏行；任何修改它的路径（包括导入配置）都必须调用这里。
     var syncSidebarRow = function (nv) {
       if (!props.sidebarApi || typeof props.sidebarApi.apply !== 'function') return;
-      try { props.sidebarApi.apply(nsValue(nv).sidebarEntry === true); } catch (e) { /* 侧栏不可用时忽略 */ }
+      try { props.sidebarApi.apply(nsValue(nv).sidebarEntry === true); } catch (e) {  }
     };
     var toggleSidebarEntry = function () {
       var next = !(value.sidebarEntry === true);
@@ -2960,7 +2637,6 @@ function SettingsPage(props) {
       });
     };
 
-    // 极简模式：三环嵌套（R/W/M）+ 环心余额；关掉即回「余额 + 三颗独立圆环」
     var toggleMinimal = function () {
       updateNs(remote, viewRef.current, { minimalMode: !(value.minimalMode === true) }, function (err, nv) {
         if (err || !nv) { say('minimal', t('msg.saveFailed', { err: err || t('msg.unknownErr') }), 'error'); return; }
@@ -2969,7 +2645,6 @@ function SettingsPage(props) {
       });
     };
 
-    // 切换用量进度口径（已使用 / 剩余）：数字即时反转，无需刷新
     var setMode = function (m) {
       if (modeOf(value) === m) return;
       updateNs(remote, viewRef.current, { percentMode: m }, function (err, nv) {
@@ -2978,7 +2653,6 @@ function SettingsPage(props) {
       });
     };
 
-    // 切换参考模型（多选，最多 5 个；只影响折算显示，不触网）
     var setQuotaModels = function (ids) {
       var next = ids.slice(0, QUOTA_MAX_MODELS);
       if (!next.length) return;
@@ -2993,7 +2667,7 @@ function SettingsPage(props) {
       var cur = quotaModels(value).map(function (m) { return m.id; });
       var idx = cur.indexOf(id);
       if (idx >= 0) {
-        if (cur.length <= 1) return; // 至少保留一个
+        if (cur.length <= 1) return;
         cur = cur.slice(0, idx).concat(cur.slice(idx + 1));
       } else {
         if (cur.length >= QUOTA_MAX_MODELS) return;
@@ -3002,7 +2676,6 @@ function SettingsPage(props) {
       setQuotaModels(cur);
     };
 
-    // 切换计价币种（auto / cny / usd）
     var setCurrency = function (m) {
       if (String(value.currencyMode || 'auto') === m) return;
       updateNs(remote, viewRef.current, { currencyMode: m }, function (err, nv) {
@@ -3011,7 +2684,6 @@ function SettingsPage(props) {
       });
     };
 
-    // 浮窗左侧余额数据来源（deepseek / quota）
     var setPillSrc = function (v) {
       if (String(value.pillBalanceSource || 'deepseek') === v) return;
       updateNs(remote, viewRef.current, { pillBalanceSource: v }, function (err, nv) {
@@ -3020,7 +2692,6 @@ function SettingsPage(props) {
         say('pillSrc', v === 'quota' ? t('msg.pillSrcQuota') : t('msg.pillSrcDeepseek'));
       });
     };
-    // 浮窗左侧选「OCG配额剩余」时，单选取哪个参考模型的配额
     var setPillQuotaModel = function (id) {
       var next = String(id || '');
       if (!next || String(value.pillQuotaModel || '') === next) return;
@@ -3032,7 +2703,6 @@ function SettingsPage(props) {
         say('pillModel', t('msg.pillQuotaModel', { name: name }));
       });
     };
-    // 悬停浮层各段的显隐（全不勾选 = 只留进度条）
     var tipDataMsg = function (v) {
       var list = [];
       if (v.tipShowBalance !== false) list.push(t('tip.chkDeepseek'));
@@ -3065,7 +2735,7 @@ function SettingsPage(props) {
       });
     };
 
-    // 一键恢复默认设置（区块右下角按钮）：口径 / 间隔 / 极简 / 余额 / 位置 一次写回
+    // 一键恢复默认：设置字段和配色一起清空；API Key 和宿主写回的刷新快照不变。
     var resetAll = function () {
       var patch = {
         percentMode: 'used',
@@ -3089,7 +2759,6 @@ function SettingsPage(props) {
         widgetOffsetX: DEFAULT_ANCHORS.widgetOffsetX,
         widgetAnchorY: DEFAULT_ANCHORS.widgetAnchorY,
         widgetOffsetY: DEFAULT_ANCHORS.widgetOffsetY,
-        // 配色一并回到默认（统一配色开、取消跟随宿主、三档 × 两处颜色留空 = 主题默认绿 / 橙 / 红）
         colorUnified: true,
         colorFollowHost: false,
         colorAll: '', colorAllWarn: '', colorAllDanger: '',
@@ -3104,8 +2773,7 @@ function SettingsPage(props) {
       });
     };
 
-    // ── 配置导出 / 导入 ──────────────────────────────────────────────────────
-    // 只导出「界面设置」白名单，API Key（apiKey / deepseekApiKey）永远不导出，即便用户手动填过覆盖值。
+    // 只导出界面设置白名单；API Key 与宿主写回的派生快照永不导出。
     var EXPORT_KEYS = [
       'refreshMinutes', 'widgetVisible', 'widgetScale', 'sidebarEntry',
       'showBalance', 'pillBalanceSource', 'tipShowBalance', 'tipShowQuota', 'tipShowPace',
@@ -3152,6 +2820,7 @@ function SettingsPage(props) {
         say('exportCfg', t('msg.importFailed', { err: (e && e.message) || e }), 'error');
       }
     };
+    // 导入的是用户提供的不可信 JSON：只读白名单自有属性，校验类型 / 长度 / 范围 / 枚举，并限制文件体积。
     var IMPORT_TYPES = {
       refreshMinutes: 'number', widgetVisible: 'boolean', widgetScale: 'number', sidebarEntry: 'boolean',
       showBalance: 'boolean', pillBalanceSource: 'string', tipShowBalance: 'boolean', tipShowQuota: 'boolean', tipShowPace: 'boolean',
@@ -3164,11 +2833,6 @@ function SettingsPage(props) {
       widgetAnchorX: 'string', widgetOffsetX: 'number', widgetAnchorY: 'string', widgetOffsetY: 'number'
     };
     var clampImport = function (v, a, b) { return v < a ? a : (v > b ? b : v); };
-    // 导入是「解析用户的任意 JSON 文件」，按不可信输入处理：
-    // · 只读白名单键（IMPORT_TYPES），且只读**自有属性**，防原型链取值；
-    // · 派生对象 patch 的键全部来自白名单，外部数据不可能写进原型（无原型污染面）；
-    // · 字符串限长、数字限范围、枚举限值，超限/非法直接丢弃；
-    // · 文件体积在 importFile 里先行限制，避免超大 JSON 卡住 UI。
     var IMPORT_MAX_BYTES = 512 * 1024;
     var IMPORT_MAX_STRING = 160;
     var sanitizeImport = function (raw) {
@@ -3250,13 +2914,10 @@ function SettingsPage(props) {
     var isDefaultPos = DEFAULT_ANCHORS.widgetAnchorX === ax && DEFAULT_ANCHORS.widgetAnchorY === ay
       && value.widgetOffsetX === DEFAULT_ANCHORS.widgetOffsetX && value.widgetOffsetY === DEFAULT_ANCHORS.widgetOffsetY;
     var refreshMinutes = value.refreshMinutes || 5;
-    // 当前进度口径：left（剩余，默认）/ used（已使用）
     var mode = modeOf(value);
 
-    // keyHint 形如 "sk-****5590（DEEPSEEK_API_KEY）"，页面里只取掩码本身，避免括号套括号
+    // keyHint 形如 “sk-****5590（…）”，界面只显示掩码部分。
     var masked = function (h) { return String(h || '').split('（')[0].trim() || t('status.missing'); };
-    // 样式表在 CSS 常量里（.ocgu-btn / .ocgu-input / .ocgu-msg / .ocgu-card / .ocgu-badge …），
-    // 这里只留必须按状态现算的内联项；hover / active / focus 交给 CSS（内联样式写不了伪类）。
     var refreshMsg = msgOf('refresh');
     var usagePace = paceOf(usage);
     var winList = WINDOWS.map(function (w) {
@@ -3265,7 +2926,6 @@ function SettingsPage(props) {
       });
     });
 
-    // ── 标签页与控件助手 ──
     var tabState = React.useState('usage');
     var tab = tabState[0], setTab = tabState[1];
     var tabButton = function (id, key) {
@@ -3275,7 +2935,6 @@ function SettingsPage(props) {
         onClick: function () { setTab(id); }
       }, t(key));
     };
-    // 开关控件（照抄宿主实现）：disabled 时按钮禁用，整行另由 data-disabled 变灰
     var sw = function (on, onToggle, label, disabled) {
       return React.createElement('button', {
         key: 'sw', type: 'button', className: 'ocgu-switch',
@@ -3284,9 +2943,8 @@ function SettingsPage(props) {
       }, React.createElement('span', { className: 'ocgu-thumb' }));
     };
     var openConsole = function () {
-      try { window.open('https://opencode.ai/console', '_blank', 'noopener'); } catch (e) { /* 打不开不影响其它功能 */ }
+      try { window.open('https://opencode.ai/console', '_blank', 'noopener'); } catch (e) {  }
     };
-    // 配额 / 币种：本页与浮层共用同一套计算（quotaSetRows / quotaTipRows 在模块作用域）
     var qSetRows = quotaSetRows(value, t);
     var modelList = goModelList(value);
     var selQuotaModels = quotaModels(value);
@@ -3304,13 +2962,11 @@ function SettingsPage(props) {
         onClick: function () { setCurrency(m); }
       }, t(key));
     };
-    // 悬停浮层余额数据的下拉摘要（如「DS余额 + OCG配额剩余」/「都不显示」）
     var tipDataNames = [];
     if (value.tipShowBalance !== false) tipDataNames.push(t('pill.srcDeepseek'));
     if (value.tipShowQuota !== false) tipDataNames.push(t('pill.srcQuota'));
     if (value.tipShowPace !== false) tipDataNames.push(t('tip.chkPace'));
     var tipDataSummary = tipDataNames.length ? tipDataNames.join(' + ') : t('tip.ddNone');
-    // 浮窗左侧余额数据来源的二选一按钮（同一套小号分段样式）
     var pillSrcButton = function (v, key) {
       var on = String(value.pillBalanceSource || 'deepseek') === v;
       return React.createElement('button', {
@@ -3319,7 +2975,6 @@ function SettingsPage(props) {
         onClick: function () { setPillSrc(v); }
       }, t(key));
     };
-    // 三环映射：选到已被占用的窗口时两个环互换（保证三环数据不重复）
     var setRingRole = function (role, key) {
       var cur = ringKeysOf(value);
       if (cur[role] === key) return;
@@ -3358,7 +3013,6 @@ function SettingsPage(props) {
           value: cur[role], disabled: off
         }, buttons));
     };
-    // 实时预览：按当前映射画三环，数据与口径跟浮窗一致
     var ringMapPreview = function () {
       var pmode = modeOf(value);
       var hasData = !!value.lastUpdated;
@@ -3366,7 +3020,6 @@ function SettingsPage(props) {
       var RAD = { outer: 34.2, middle: 22.8, inner: 11.4 };
       var CX = 40, CY = 40;
       var LEVEL_COLOR = {
-        // 正常档跟随用户配色（与浮窗 / 浮层 / 设置页共用同一组 CSS 变量），阈值档保持语义色
         ok: 'var(--ocgu-c-ring,var(--dsw-alias-state-success-primary))',
         warn: 'var(--dsw-alias-state-warn-primary)',
         danger: 'var(--dsw-alias-state-error-primary)',
@@ -3406,10 +3059,7 @@ function SettingsPage(props) {
         }, circles),
         React.createElement('div', { className: 'ocgu-rmap-legend' }, rows));
     };
-    // 浮窗大小：拖动条调档（8 档，仅默认位有文字，其余只有刻度）
-    // 拖动会连续触发 onChange，若每次都立刻 updateNs，第二次起就会带着上一版的 revision 去写，
-    // 被宿主的 settings 服务判为 SettingsConflictError（"settings namespace ... changed since it was read"）。
-    // 因此这里做两件事：① 180ms 防抖，合并一次拖动中的多次取值；② 串行写入，前一次回来后再写下一档（用最新的 view）。
+    // 缩放拖动 180ms 防抖，并串行提交；后续写使用最新 view，避免并发触发 revision 冲突。
     var scaleTimer = null;
     var scalePending = null;
     var scaleBusy = false;
@@ -3455,9 +3105,8 @@ function SettingsPage(props) {
           }))),
       React.createElement('span', { key: 'v', className: 'ocgu-scale-val' }, Math.round(SCALE_STEPS[scaleIdx] * 100) + '%'));
     var openRepo = function () {
-      try { window.open('https://github.com/verneuil/dsh-opencode-go-usage', '_blank', 'noopener'); } catch (e) { /* 同上 */ }
+      try { window.open('https://github.com/verneuil/dsh-opencode-go-usage', '_blank', 'noopener'); } catch (e) {  }
     };
-    // GitHub 官方 mark（16×16，用 currentColor 跟随主题）
     var githubIcon = function () {
       return React.createElement('svg', {
         width: '16', height: '16', viewBox: '0 0 16 16', 'aria-hidden': 'true', focusable: 'false', fill: 'currentColor'
@@ -3465,7 +3114,6 @@ function SettingsPage(props) {
         d: 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z'
       }));
     };
-    // OpenCode 官方 favicon（opencode.ai/favicon.svg，512×512 原样缩到 18×18）
     var opencodeIcon = function () {
       return React.createElement('svg', {
         width: '18', height: '18', viewBox: '0 0 512 512', 'aria-hidden': 'true', focusable: 'false'
@@ -3478,7 +3126,6 @@ function SettingsPage(props) {
         }));
     };
 
-    // 配色变量写在本根节点上，设置页内所有进度条 / 预览 / 三环预览都从这里继承
     return React.createElement('div', {
       className: embedded ? 'ocgu-embedded' : undefined,
       style: Object.assign({ padding: embedded ? '0 0 20px' : '4px 0 20px' }, colorVarStyle(value))
@@ -3489,12 +3136,10 @@ function SettingsPage(props) {
           className: 'ocgu-iconbtn', onClick: openRepo,
           title: t('aria.github'), 'aria-label': t('aria.github')
         }, githubIcon()),
-        // 版本号：宿主把 UA 里的版本写进配置投影，客户端只读
         value.pluginVersion
           ? React.createElement('span', { className: 'ocgu-ver', title: 'dsh-opencode-go-usage v' + value.pluginVersion },
             'v' + value.pluginVersion)
           : null),
-      // 标签栏：紧跟标题，不再有说明文字与右上角常驻控件（两者已移入「通用」标签）
       React.createElement('div', { className: 'ocgu-tabs' },
         React.createElement(Seg, {
           key: 'tabs', role: 'tablist', label: t('aria.tabs'), value: tab
@@ -3504,9 +3149,8 @@ function SettingsPage(props) {
           tabButton('color', 'tab.color'),
           tabButton('general', 'tab.general'))),
 
-      // ── 标签一：用量（配额参考 + 计价币种 + 套餐配额卡片 + 自动刷新间隔）──
+      // ──────── 用量数据标签 ────────
       tab === 'usage' ? React.createElement('div', { key: 'usage', className: 'ocgu-tabpane' },
-      // 金额显示计价币种（本标签第一项）：小号分段控件 = 自动 / ¥ 人民币 / ＄ 美元
       React.createElement(FieldRow, {
         title: t('field.currency'),
         hint: fxHint(value, t),
@@ -3520,7 +3164,6 @@ function SettingsPage(props) {
           }, curButton('auto', 'cur.auto'), curButton('cny', 'cur.cny'), curButton('usd', 'cur.usd'))
         ]
       }),
-      // 配额参考模型选择（紧跟在计价币种下方）
       React.createElement(FieldRow, {
         title: t('quota.pick'),
         hint: quotaModelHint(value, t),
@@ -3550,7 +3193,6 @@ function SettingsPage(props) {
               : React.createElement('div', { className: 'ocgu-dd-item', style: { color: 'var(--dsw-alias-label-tertiary)' } }, t('quota.loading'))))
         ]
       }),
-      // 套餐配额：标题照搬字段标题样式；每个模型一行，四列按最长内容 + 2 字符间距对齐
       React.createElement('div', { className: 'ocgu-qset', title: quotaSrcHint(value, t) },
         React.createElement('div', { className: 'ocgu-field-title' }, t('quota.title')),
         qSetRows.length ? React.createElement('div', { className: 'ocgu-qset-grid' },
@@ -3577,12 +3219,10 @@ function SettingsPage(props) {
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' } },
           React.createElement('span', { className: 'ocgu-badge', 'data-tone': badgeTone(ocgKeyStatus) }, statusText(ocgKeyStatus)),
           React.createElement('span', { className: 'ocgu-hint' }, value.keyHint || 'OPENCODE_GO_API_KEY'),
-          // 切换失败时的提示落点（隐形提示等于没有提示）
           React.createElement('span', {
             className: 'ocgu-msg', 'data-tone': msgOf('mode') ? toneOf('mode') : 'muted', role: 'status', 'aria-live': 'polite',
             title: msgOf('mode') || '', style: { marginLeft: 'auto' }
           }, msgOf('mode')),
-          // 进度口径二选一（已使用 / 剩余）：贴卡片右上角
           React.createElement(Seg, {
             key: 'mode', label: t('aria.mode'), value: mode
           },
@@ -3596,7 +3236,6 @@ function SettingsPage(props) {
               'aria-checked': mode === 'left' ? 'true' : 'false', 'data-on': mode === 'left' ? '1' : '0',
               onClick: function () { setMode('left'); }
             }, t('mode.left'))),
-          // 跳转 OpenCode 控制台：紧随「已使用 / 剩余」切换（原在页面标题右侧）
           React.createElement('button', {
             className: 'ocgu-iconbtn', onClick: openConsole,
             title: t('title.console'), 'aria-label': t('title.console')
@@ -3604,14 +3243,11 @@ function SettingsPage(props) {
         winList,
         React.createElement('div', { className: 'ocgu-hint', style: { marginTop: '6px' } },
           t(mode === 'used' ? 'settings.cardHintUsed' : 'settings.cardHint')),
-        // 三根进度条下方：本期订阅预计用量走势（续费日 + 当前已用外推，与官方控制台一致）
         usagePace ? React.createElement(PaceChart, { key: 'pace', pace: usagePace, t: t }) : null,
         value.usageError ? React.createElement('div', { className: 'ocgu-err' }, value.usageError) : null),
-      // 进度条下方第一行：手动刷新 + 更新时间（时间→提示的替换规则不变：3 秒后回落到「上次更新」）
       React.createElement('div', {
         style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }
       },
-        // 抓取失败点名报错：手动刷新按钮左侧
         errText ? React.createElement('span', {
           className: 'ocgu-errline', role: 'status', 'aria-live': 'polite', title: errText
         }, errText) : null,
@@ -3627,7 +3263,6 @@ function SettingsPage(props) {
           onClick: refresh, disabled: loading, className: 'ocgu-btn', 'data-kind': 'link', 'data-accent': '1',
           title: t('settings.refreshTitle')
         }, loading ? t('settings.refreshing') : t('settings.manualRefresh'))),
-      // 再下面：自动刷新间隔
       React.createElement(FieldRow, {
         title: t('field.interval'),
         hint: t('field.interval.hint', { n: refreshMinutes }),
@@ -3651,12 +3286,12 @@ function SettingsPage(props) {
 
       ) : null,
 
-      // ── 标签三：Key 管理（两把 Key）──
+      // ──────── 通用设置标签：先渲染 API Key 标题，Key 条目在下方同一标签内 ────────
       tab === 'general' ? React.createElement('div', { key: 'general', className: 'ocgu-tabpane' },
       React.createElement('div', { className: 'ocgu-sub' }, t('sec.apiKey')),
       ) : null,
 
-      // ── 标签三：悬浮窗（总开关 + 三项；总开关关闭后三项变灰且不可操作）──
+      // ──────── 浮窗管理标签 ────────
       tab === 'widget' ? React.createElement('div', { key: 'widget', className: 'ocgu-tabpane' },
         React.createElement(FieldRow, {
           title: t('field.widget.master'),
@@ -3668,7 +3303,6 @@ function SettingsPage(props) {
           nowrap: true,
           control: [sw(value.widgetVisible === true, toggleWidget, t('aria.widget'), false)]
         }),
-        // ⓪ 浮窗大小：五档整体缩放（只影响浮窗自身，不影响设置页）
         React.createElement(FieldRow, {
           title: t('field.scale'),
           hint: t('field.scale.hint'),
@@ -3678,7 +3312,6 @@ function SettingsPage(props) {
           disabled: !value.widgetVisible,
           control: [scaleSlider]
         }),
-        // ① 浮窗左侧余额总开关：关闭后下一项一并收起
         React.createElement(FieldRow, {
           title: t('field.pillBalance'),
           hint: t('field.pillBalance.hint'),
@@ -3688,7 +3321,6 @@ function SettingsPage(props) {
           disabled: !value.widgetVisible,
           control: [sw(value.showBalance !== false, toggleBalance, t('field.pillBalance'), !value.widgetVisible)]
         }),
-        // ② 浮窗左侧余额数据来源（二选一，样式与「金额显示计价币种」一致）
         React.createElement(FieldRow, {
           title: t('field.pillBalanceSrc'),
           hint: t('field.pillBalanceSrc.hint'),
@@ -3703,7 +3335,6 @@ function SettingsPage(props) {
             }, pillSrcButton('deepseek', 'pill.srcDeepseek'), pillSrcButton('quota', 'pill.srcQuota'))
           ]
         }),
-        // ②½ 左侧选「OCG配额剩余」时：从已勾选的参考模型里单选一个，浮窗左侧显示其配额剩余
         String(value.pillBalanceSource || 'deepseek') === 'quota' ? React.createElement(FieldRow, {
           title: t('field.pillQuotaModel'),
           hint: t('field.pillQuotaModel.hint'),
@@ -3721,7 +3352,6 @@ function SettingsPage(props) {
             }))
           ]
         }) : null,
-        // ③ 鼠标悬停浮层数据控制：下拉多选（全不勾则只留进度条），避免横向占位
         React.createElement(FieldRow, {
           title: t('field.tipBalanceSrc'),
           hint: t('field.tipBalanceSrc.hint'),
@@ -3768,7 +3398,6 @@ function SettingsPage(props) {
           disabled: !value.widgetVisible,
           control: [sw(value.minimalMode === true, toggleMinimal, t('label.minimal'), !value.widgetVisible)]
         }),
-        // 三环显示数据：外 / 中 / 内 各选一个窗口（仅极简模式生效），右侧实时预览
         React.createElement(FieldRow, {
           title: t('field.ringMap'),
           hint: t('field.ringMap.hint'),
@@ -3798,7 +3427,7 @@ function SettingsPage(props) {
           }, isDefaultPos ? t('btn.atDefault') : t('btn.resetPos'))]
         })) : null,
 
-      // ── 标签三：配色（统一配色 / 三档色点 / 恢复默认 · 跟随宿主 / 四态实时预览）──
+      // ──────── 配色设置标签 ────────
       tab === 'color' ? React.createElement('div', { key: 'color', className: 'ocgu-tabpane' },
         React.createElement(FieldRow, {
           key: 'colorUnified',
@@ -3841,7 +3470,7 @@ function SettingsPage(props) {
           control: [colorPreview()]
         })) : null,
 
-      // 通用标签续（两把 Key 仍属「通用」）
+      // ──────── 通用设置标签：Key、全局操作、导入导出 ────────
       tab === 'general' ? React.createElement('div', null,
       React.createElement(FieldRow, {
         layout: 'block',
@@ -3894,7 +3523,6 @@ function SettingsPage(props) {
         ],
         nowrap: true
       }),
-      // ── 「设置」小节：两个全局动作（原在标题右侧常驻，现改为本标签内的普通设置项）──
       React.createElement('div', { className: 'ocgu-sub', style: { marginTop: '28px' } }, t('sec.settings')),
       props.sidebarApi && props.sidebarApi.supported ? React.createElement(FieldRow, {
         title: t('field.sidebarEntry'),
@@ -3915,7 +3543,6 @@ function SettingsPage(props) {
           title: t('title.resetAll')
         }, t('btn.resetAll'))]
       }),
-      // ── 配置导出 / 导入（设置项，不是运行时数据；API Key 永不导出）──
       React.createElement(FieldRow, {
         title: t('field.exportConfig'),
         hint: t('field.exportConfig.hint'),
@@ -3945,7 +3572,6 @@ function SettingsPage(props) {
           })
         ]
       }),
-      // 导出前的告知弹窗（必须点确认才下载；文案明确「不含 API Key，请自行备份」）
       exportOpen ? React.createElement('div', {
         className: 'ocgu-modal-mask', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('dlg.export.title')
       },
@@ -3971,23 +3597,16 @@ function SettingsPage(props) {
   }
 
   // ---------- 挂载 ----------
+  // 先在服务就绪时直接挂载；否则监听 remote:settings / remote.settings，并用短轮询兜底。
   function apply(ctx) {
-    // 装配方式遵循官方插件规范：
-    // · 席位贡献用 ctx.slots.inject(ownerKey, () => ctx.slots.register(...))（见下方两处），
-    //   官方原文：“Contribute through slots: ctx.slots.inject(ownerKey, () => ctx.slots.register(...))”；
-    // · slots 服务由插件对象的 inject: ['slots'] 声明，宿主保证 apply 时它已就绪（官方模板同款写法）；
-    // · locale（文案服务）与 remote（配置投影服务）都不声明为硬注入：它们可能晚于 apply 就绪，
-    //   缺失时应保留回退与重试（中文兜底 + 阶梯重试），而不是让整条目弃权。
     var mounted = false;
     var localeSvc = null;
+    // 同时兼容 remote:settings（DSH 0.4+）与 remote.settings（旧版）；每次重新查询，避免热更新后引用失效实例。
     var remoteOf = function () {
       var remote = null;
       var settings = null;
       try { remote = ctx.remote || ctx.get('remote'); } catch (e) { remote = null; }
       if (!remote || typeof remote !== 'object' || typeof remote.$on !== 'function') return null;
-      // 关联服务键：DSH 0.4 起用 `remote:settings`，旧版是 `remote.settings`。
-      // 两种键名都用 ctx.get 探测（不强制声明注入），从而同一份客户端同时兼容 0.1.7 ~ 0.4.x；
-      // 只有在宿主允许属性访问（已注入对应键）时才回退读 remote.settings。
       try { settings = ctx.get('remote:settings'); } catch (e2) { settings = null; }
       if (!settings) { try { settings = ctx.get('remote.settings'); } catch (e3) { settings = null; } }
       if (!settings) {
@@ -3996,11 +3615,7 @@ function SettingsPage(props) {
       if (!settings || typeof settings !== 'object' || typeof settings.describe !== 'function' || typeof settings.update !== 'function') return null;
       return { $on: remote.$on.bind(remote), settings: settings };
     };
-    // 注册中英字典 —— 官方外部客户端插件写法：ctx.locale.register(ns, localeId, dict)。
-    // 🚩 语言服务必须在 inject 里声明（官方 README：`export const inject = ['locale']`）：
-    // 漏声明时 ctx.get('locale') 取不到服务 → 所有文案静默退回内置中文（英文界面全变中文的根因）。
-    // 官方原文：“A dictionary registered after the UI is already mounted is picked up without a remount.”
-    // （所以这里早注册一次、挂载时再确认一次，两条路径都安全）
+    // 文案先注册一次，挂载时再确认；词典对象形式失败时退回逐语言注册。
     var ensureLocale = function () {
       if (localeSvc) return localeSvc;
       var l = null;
@@ -4008,21 +3623,15 @@ function SettingsPage(props) {
       if (!l) { try { l = ctx.get('locale'); } catch (e2) { l = null; } }
       if (!l || typeof l.register !== 'function') return null;
       localeSvc = l;
-      // 官方主推的对象形式一次注册两门语言；个别实现只支持逐语言三参形式，故保留回退。
-      // 🚩 语言服务必须在 inject 里声明（官方 README：`export const inject = ['locale']`）：
-      // 漏声明时 ctx.get('locale') 取不到服务 → 所有文案静默退回内置中文（英文界面全变中文的根因）。
-      // 官方原文：“A dictionary registered after the UI is already mounted is picked up without a remount.”
-      // （所以这里早注册一次、挂载时再确认一次，两条路径都安全）
       try {
         ctx.effect(function () { return l.register(LOCALE_NS, { zh: I18N.zh, en: I18N.en }); });
       } catch (e) {
-        try { ctx.effect(function () { return l.register(LOCALE_NS, 'zh', I18N.zh); }); } catch (e2) { /* 已注册则忽略 */ }
-        try { ctx.effect(function () { return l.register(LOCALE_NS, 'en', I18N.en); }); } catch (e3) { /* 已注册则忽略 */ }
+        try { ctx.effect(function () { return l.register(LOCALE_NS, 'zh', I18N.zh); }); } catch (e2) {  }
+        try { ctx.effect(function () { return l.register(LOCALE_NS, 'en', I18N.en); }); } catch (e3) {  }
       }
       return l;
     };
-    // 翻译护栏：框架查不到词条时会「原样返回 key」，这里统一兜底到内置中文 ——
-    // 覆盖「语言服务缺失」「某语言缺词条」两种情形，界面永不出现键名残留。
+    // 翻译护栏：宿主返回词条 key 或缺词条时，统一回退内置中文。
     var guardT = function (f) {
       if (typeof f !== 'function') return tZh;
       return function (key, params) {
@@ -4032,22 +3641,17 @@ function SettingsPage(props) {
         return v;
       };
     };
-    // slot label 用函数形式，跟随语言切换重新求值
-    //（官方 agent-presets 页同款写法：label: () => ctx.locale.bind(ns)('nav')）
     var navLabel = function (key) {
       var l = localeSvc;
       if (l && typeof l.bind === 'function') {
-        try { return guardT(l.bind(LOCALE_NS))(key); } catch (e) { /* 取不到就回退中文 */ }
+        try { return guardT(l.bind(LOCALE_NS))(key); } catch (e) {  }
       }
       return tZh(key);
     };
-    // 组件用的 t：优先用框架注入的席位（它订阅语言变化 → 切换语言立刻重渲染）；
-    // 若该席位没被注入（p.t 为空），回退到我们自己 bind 出来的翻译函数（下次渲染即生效），
-    // 都没有则回退内置中文 —— 三种情况下界面都不会出现键名残留。
     var currentT = function () {
       var l = localeSvc;
       if (l && typeof l.bind === 'function') {
-        try { return guardT(l.bind(LOCALE_NS)); } catch (e) { /* 回退中文 */ }
+        try { return guardT(l.bind(LOCALE_NS)); } catch (e) {  }
       }
       return tZh;
     };
@@ -4056,8 +3660,6 @@ function SettingsPage(props) {
       var slots = null;
       try { slots = ctx.slots || ctx.get('slots'); } catch (e) { slots = null; }
       var remote = remoteOf();
-      // slots 由 inject: ['slots'] 保证已就绪；remote 可能仍在组合后期 —— 未就绪时交给下面的
-      // 阶梯重试，不要挂出一个读不到数据的空壳。
       if (!slots || !remote) return false;
       mounted = true;
       var getRemote = function () {
@@ -4075,9 +3677,8 @@ function SettingsPage(props) {
         return function () { if (tag.parentNode) tag.parentNode.removeChild(tag); };
       });
 
-      // 给设置导航里属于本插件的行打标记（CSS 据此隐藏默认齿轮并画上自己的图标）。
-      // 只按导航行的文本匹配本插件的两种语言标题，匹配不到就静默跳过 —— 不影响任何功能。
       ctx.effect(function () {
+        // 给设置导航里属于本插件的行打标记，供 CSS 切换自绘 mask 与官方图标。
         var titles = [I18N.zh['settings.title'], I18N.en['settings.title']];
         var mark = function () {
           try {
@@ -4087,14 +3688,13 @@ function SettingsPage(props) {
               var txt = (el.textContent || '').trim();
               if (titles.indexOf(txt) < 0) continue;
               if (el.getAttribute('data-ocgu-nav') !== '1') el.setAttribute('data-ocgu-nav', '1');
-              // 0.2.2+ 已注册官方图标：标记出来，CSS 据此只保留宿主渲染的那份图标
               if (navIconViaSlot) {
                 if (el.getAttribute('data-ocgu-icon') !== '1') el.setAttribute('data-ocgu-icon', '1');
               } else if (el.hasAttribute('data-ocgu-icon')) {
                 el.removeAttribute('data-ocgu-icon');
               }
             }
-          } catch (e) { /* DOM 结构变化时忽略：图标缺失不影响功能 */ }
+          } catch (e) {  }
         };
         mark();
         if (typeof MutationObserver !== 'function') return function () { };
@@ -4108,28 +3708,21 @@ function SettingsPage(props) {
         return function () { mo.disconnect(); };
       });
 
-      // 席位元数据：locale 就绪时带上 locale: NS —— slot 会把框架注入的 t 席位交给组件；
-      // 未就绪时组件用内置中文兜底（tZh），功能不受影响。
+      // label 用函数形式，跟随语言切换重新求值。
       var meta = function (name, id, order, labelKey) {
         var m = { name: name, id: id, order: order, label: function () { return navLabel(labelKey); } };
         if (locale) m.locale = LOCALE_NS;
         return m;
       };
 
-      // 官方为浮层保留的席位：shell.overlay（Frame-wide floating layer，replaceRisk none，
-      // 官方原文：“a badge, a toast stack or a status pill all belong here”）。
-      // 用自有 id 注册 —— 新 id 是「加在既有条目旁边」，不会替换任何官方条目。
+      // 挂在官方保留的 shell.overlay；注册 id 使用本插件自己的值，不替换其他条目。
       slots.inject('shell.overlay', function () {
         return slots.register(
           meta('shell.overlay', 'opencode-go-usage-float', 30, 'label.float'),
           function (p) { return React.createElement(UsageFloat, Object.assign({}, p, { remote: getRemote(), getRemote: getRemote, t: guardT(p.t || currentT()) })); }
-          // （remoteOf() 每次渲染重取：客户端服务在宿主热更新后会被替换，闭包捕获会读到失效实例）
         );
       });
-      // 设置页：菜单名「OCG 余量查询」/「OCG Usage」
-      // ── 侧栏入口（与 dshmarket 同款官方契约）：
-      //    main 面板 = 整页内容（页面常驻注册）；sidebar.panellist = 侧栏那一行（受设置开关控制）。
-      //    设置对话框状态属于宿主私有，无法程序化跳转，所以「整页」是唯一的官方一键入口。
+      // 侧栏行是否注册由 sidebarEntry 与当前宿主槽位共同决定，统一通过 sidebarSync 切换。
       var sidebarApi = { supported: false, want: false };
       var sidebarRowOff = null;
       function sidebarSync() {
@@ -4144,18 +3737,16 @@ function SettingsPage(props) {
             sidebarRowOff = (typeof off === 'function') ? off : function () { };
           } catch (e) { sidebarApi.supported = false; }
         } else if (!shouldShow && sidebarRowOff) {
-          try { sidebarRowOff(); } catch (e) { /* 注销失败不影响主流程 */ }
+          try { sidebarRowOff(); } catch (e) {  }
           sidebarRowOff = null;
         }
       }
       sidebarApi.apply = function (on) { sidebarApi.want = on === true; sidebarSync(); };
-      // 能力探测：宿主声明了该槽位才会回调（旧宿主不会，开关因此不出现）
       slots.inject('sidebar.panellist', function () {
         sidebarApi.supported = true;
         sidebarSync();
         return function () { sidebarApi.supported = false; sidebarSync(); };
       });
-      // 整页面板：内容直接复用设置页组件（同一套 UI，零重复实现）
       slots.inject('main', function () {
         var pageMeta = { name: 'main', key: 'opencode-go-usage' };
         if (locale) pageMeta.locale = LOCALE_NS;
@@ -4165,7 +3756,7 @@ function SettingsPage(props) {
           }));
         });
       });
-      // 启动时按已保存的开关决定是否注册侧栏行（投影可能稍后就绪，短轮询几次即可）
+      // 启动后配置投影可能稍晚就绪，短轮询等 sidebarEntry 出现再同步侧栏行。
       (function initSidebarRow() {
         var tries = 0;
         var timer = null;
@@ -4186,12 +3777,12 @@ function SettingsPage(props) {
           function (p) { return React.createElement(SettingsPage, Object.assign({}, p, { remote: getRemote(), getRemote: getRemote, t: guardT(p.t || currentT()), sidebarApi: sidebarApi })); }
         );
       });
-      // DSH 0.4 起：插件管理器的 Bundle 详情「设置」页签。复用同一套设置页，只对本插件返回内容；
-      // 旧宿主没有 plugins.bundle.settings 槽位时 slots.inject 不会触发，原有入口不受影响。
+      // DSH 0.4+ 插件管理器的 Bundle 设置页签；只对本插件返回内容，旧宿主没有此槽位。
       slots.inject('plugins.bundle.settings', function () {
         return slots.register(
           meta('plugins.bundle.settings', 'opencode-go-usage', 31, 'settings.title'),
           function (p) {
+            // 只对属于本插件的 bundle 返回设置内容，避免出现在其他插件的 Bundle 详情里。
             var subject = p && p.subject;
             if (!subject || subject.kind !== 'bundle' || !subject.pkg || subject.pkg.name !== '@verneuil/dsh-opencode-go-usage') return null;
             return React.createElement(SettingsPage, Object.assign({}, p, {
@@ -4201,8 +3792,7 @@ function SettingsPage(props) {
           }
         );
       });
-      // 设置导航图标：0.2.2 起官方提供 settings.section.icon（id 必须等于 settings.section 的 id）。
-      // 旧宿主不声明该槽位 → inject 不回调，navIconViaSlot 保持 false，自动退回 CSS mask 方案。
+      // 官方图标槽位就绪时注册图标并关闭 CSS mask；旧宿主不回调，自动保留 mask。
       slots.inject('settings.section.icon', function () {
         navIconViaSlot = true;
         var off = slots.register(
@@ -4218,13 +3808,11 @@ function SettingsPage(props) {
     };
     ensureLocale();
     if (mount()) return;
-    // 0.4 起远程子服务键为 remote:settings，旧版为 remote.settings；两种键都交给 Cordis 的
-    // ctx.inject 监听（新版会把旧点号键规范化成冒号键），任一就绪就立刻挂载。这样不必把
-    // 版本相关的键写死在静态 inject 里，也不会因为子服务晚于 apply 就绪而错过挂载窗口。
+    // 远程服务可能晚于 apply 就绪：主路径用 ctx.inject 监听两个版本的键，再用短轮询兜底没有 ctx.inject 的宿主。
     var waitService = function (key) {
       try {
         if (typeof ctx.inject === 'function') ctx.inject([key], function () { mount(); });
-      } catch (e) { /* 老内核没有 ctx.inject 时由下方轮询兜底 */ }
+      } catch (e) {  }
     };
     waitService('remote:settings');
     waitService('remote.settings');
@@ -4240,8 +3828,6 @@ function SettingsPage(props) {
     ctx.effect(function () { return function () { if (timer !== null) clearTimeout(timer); }; });
   }
 
-  // 客户端 inject：不把 remote 子服务键写死在 inject 里 —— 0.4 起是 remote:settings，
-  // 0.1.7 ~ 0.3.x 是 remote.settings；apply 内用 ctx.get 同时探测两种键，兼容新旧宿主。
   module.exports = { name: 'opencode-go-usage', inject: ['slots', 'locale', 'remote'], apply: apply };
   return module.exports;
 }});

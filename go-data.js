@@ -1,13 +1,7 @@
 /**
- * go-data.js — OpenCode Go 模型配额与汇率的**内置兜底数据**（自动生成，请勿手改）。
- *
+ * OpenCode Go 模型配额与汇率的内置兜底快照（自动生成，请勿手改）。
  * 生成：node _tools/fetch-go-models.cjs
- * 来源：https://opencode.ai/inference/go/v1/models
- *       USD/CNY 汇率：open.er-api.com @ 27 Dec 2026
- * 快照日期：2026-12-27
- *
- * 运行时行为：插件每次刷新会尝试抓取最新数据；抓不到时回退到这份快照，并在界面上明确报错。
- * go 为该模型的 **Go 档月度配额（美元）**；null 表示免费模型（无月度额度）。
+ * 来源：https://opencode.ai/inference/go/v1/models 与 USD/CNY 汇率源；go 为 Go 档月度配额（美元），null 表示免费模型。
  */
 export const GO_DATA_SNAPSHOT = {
   snapshotDate: "2026-12-27",

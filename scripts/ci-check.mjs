@@ -1,14 +1,5 @@
-// 仓库自检：把「发版前必须成立」的约束写成可执行断言，交给 GitHub Actions 每次 push 跑一遍。
-// 全部为纯 Node 实现，无第三方依赖，Windows / macOS / Linux 行为一致。
-//
-// 覆盖的坑（都是真实踩过的）：
-//   · 语法错误导致插件整树加载失败（3.1.0 的漏逗号）
-//   · 打包产物里语法错误 / 少了文件（3.1.1 的坏包）
-//   · 版本号三段不一致（package.json / go-fetch UA / CHANGELOG 首节）
-//   · 宿主包被静态 import（dsh.so 沙箱 L5 因此 failed）
-//   · 清单与 patch 文件结构漂移（dsh.bundle.patch / id / name）
-//   · 内置兜底数据格式或取值崩坏
-
+// 仓库自检：无第三方依赖，Windows / macOS / Linux 通用；覆盖文件与语法、版本三处一致、
+// 宿主依赖与静态约束、内置快照、隐私扫描，以及 npm pack 产物冒烟测试。
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -69,7 +60,6 @@ check('engines.dsh covers the hosts we have tested', () => {
   const m = /^>=(\d+)\.(\d+)\.(\d+)$/.exec(String(pkg.engines?.dsh || '').trim())
   if (!m) return false
   const floor = [Number(m[1]), Number(m[2]), Number(m[3])]
-  // 升级 DSH 并实测后，把新版本加进这里（同时更新 LOCAL_DEV_NOTES/11 的兼容矩阵）
   const tested = ['0.2.1-rc.3', '0.2.1-rc.5', '0.4.0-rc.1']
   return tested.every((v) => {
     const base = v.split('-')[0].split('.').map(Number)
@@ -182,7 +172,6 @@ check('progress colours read the ring / bar CSS variables', () => {
   return src.includes('--ocgu-c-ring,var(--dsw-alias-state-success-primary)') &&
     src.includes('--ocgu-c-bar,var(--dsw-alias-state-success-primary)') &&
     src.includes('function colorVarStyle') &&
-    // 配色变量必须挂在组件根元素的 inline style 上（:root 上存 var(--dsw-…) 会解析不到，跟随宿主失效）
     src.includes('colorVarStyle(value)')
 })
 check('client ships the native-colour picker and the four-state preview', () => {
@@ -191,7 +180,6 @@ check('client ships the native-colour picker and the four-state preview', () => 
     src.includes('function hex6Of') && src.includes('function normalizeColor') &&
     src.includes('ocgu-cprev') && src.includes('color.preview.normal') &&
     src.includes('ocgu-cprev-pace') && src.includes("color.preview.pace") &&
-    // 预览不再显示金额：旧的金额 / 分隔线类必须彻底清掉
     !src.includes('ocgu-cprev-bal') && !src.includes('ocgu-cprev-sep')
 })
 check('the colour picker applies live without a save button', () => {
@@ -267,7 +255,6 @@ check('pace labels get dedicated rows: date above, percent to the right', () => 
   return src.includes('ocgu-pace-body') && src.includes('ocgu-pace-toprow') &&
     src.includes('ocgu-pace-topdate') && src.includes('ocgu-pace-side') &&
     src.includes('ocgu-pace-sideval') && src.includes("'data-side'") &&
-    // 右侧列宽按标签实测宽度动态计算，不再固定让出 38px
     src.includes('setSideW') && src.includes('getBoundingClientRect().width) + 14')
 })
 check('popover chart is its own module with a shared divider', () => {
@@ -329,16 +316,15 @@ for (const file of ['README.md', 'README.zh.md']) {
   })
 }
 
-// 对外文本里绝不能出现本机信息（盘符路径 / 用户名 / 本地工作区目录）：仓库是公开的，
-// 这类内容属于隐私泄漏。通用占位（如 file:D:/your/path/xxx.tgz）不受影响。
 console.log('# public texts (no local paths or usernames)')
+// 公开仓库文本中不能出现本机路径、用户名或内部目录名。
 const LOCAL_NOISE = [
-  /[A-Za-z]:\\/,        // 盘符绝对路径：C:\Users\… / D:\Others\…
-  /\bUsers\\/i,         // …\Users\…
+  /[A-Za-z]:\\/,
+  /\bUsers\\/i,
   /AppData/i,
   /中转站/,
   /dsh-runtimes/i,
-  /DeepSeek-Harness/,   // 本机旧 DSH_HOME 目录名（区分大小写，避免误伤 keywords 里的 deepseek-harness）
+  /DeepSeek-Harness/,
   /\blvshu\b/i,
 ]
 check('no local machine paths or usernames in public texts', () => {
@@ -359,8 +345,7 @@ check('screenshots.json lists existing files', () => {
   return Array.isArray(rows) && rows.length > 0 && rows.every((rel) => exists(rel))
 })
 
-// 打包冒烟：真正跑一次 npm pack，核对产物内容并逐文件 node --check。
-// 这一步就是为了挡住「仓库里是好的、发出去的包里是坏的」这类事故。
+// 真正执行 npm pack，并从 tarball 校验入口文件、包内语法和版本，防止发布包与仓库不一致。
 console.log('# pack smoke test')
 const packDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ocgu-pack-'))
 try {
