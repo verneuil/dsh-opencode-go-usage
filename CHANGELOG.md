@@ -1,14 +1,18 @@
 ## 3.7.3
 
 ### 修复
-- 修复 5 小时额度倒计时在窗口刚开始时于「5 小时」与「4 小时 59 分钟」之间来回切换的问题：倒计时改为向上取整到分钟，并按滚动 / 每周窗口的理论上限封顶；剩余不足 1 分钟仍显示「1 分钟」，不再出现「0 分钟后重置」。
-- 修复只缺一侧 API Key（或仅一侧连续拉取失败）时，另一侧的成功会反复清零重试阶梯、导致宿主约每 3 秒无限刷新的问题。现在缺失与拉取失败各自按阶梯推进重试，并在填写 / 清空 Key 或手动刷新时重置。
+- 修复了额度重置倒计时在特定时间点来回跳动的问题；修复了缺少一侧 API Key 或只有一侧连续请求失败时，可能导致无限刷新的问题。（@Floairw）
+
+### 其他
+- 大幅优化和缩减了代码中的冗余注释。
 
 ---
 
 ### Fixes
-- Fixed the 5-hour quota countdown alternating between "5 h" and "4 h 59 min" at the start of a rolling window: the countdown now rounds up to the next minute and clamps to the rolling / weekly window's maximum length; under 1 minute remaining still reads "1 min" instead of "0 min".
-- Fixed an endless ~3-second refresh loop when only one API key side was missing (or only one side kept failing): the other side's success no longer resets the retry ladder. Missing-key and fetch-failure retries now advance on their own ladders and reset when a key is changed or a manual refresh runs.
+- Fixed the quota reset countdown jumping back and forth at certain times; fixed a possible endless refresh when one side's API Key is missing or only one side keeps failing requests. (@Floairw)
+
+### Other
+- Greatly optimized and reduced redundant comments in the code.
 
 ## 3.7.2
 
